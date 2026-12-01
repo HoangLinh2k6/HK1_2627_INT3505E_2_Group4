@@ -28,6 +28,8 @@ export default function CourtDetail() {
     [params, setParams] = useSearchParams(),
     { user, openLogin } = useAuth();
   const date = bookingDate(params.get('date'));
+  const prefillFrom = params.get('from') || '';
+  const prefillTo = params.get('to') || '';
   const court = useResource((signal) => courtApi.get(id, signal), [id, user?.id]);
   const venueId = court.data?.data.venueId;
   const venue = useResource(
@@ -38,8 +40,15 @@ export default function CourtDetail() {
     (signal) => courtApi.availability(id, date, signal),
     [id, date, user?.id],
   );
+  const initialDuration = (() => {
+    if (!prefillFrom || !prefillTo || prefillTo <= prefillFrom) return 60;
+    const [fh, fm] = prefillFrom.split(':').map(Number);
+    const [th, tm] = prefillTo.split(':').map(Number);
+    const diff = th * 60 + tm - (fh * 60 + fm);
+    return [30, 60, 90, 120, 150, 180].includes(diff) ? diff : 60;
+  })();
   const [start, setStart] = useState(''),
-    [duration, setDuration] = useState(60),
+    [duration, setDuration] = useState(initialDuration),
     [note, setNote] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(null),
@@ -56,6 +65,18 @@ export default function CourtDetail() {
     setError(null);
     attempt.current = null;
   }, [id, date]);
+  useEffect(() => {
+    if (!prefillFrom || start || !availability.data?.data.slots?.length) return;
+    const slots = availability.data.data.slots;
+    const match = slots.find((s) => clockTime(s.startTime) === prefillFrom);
+    if (!match) return;
+    const a = Date.parse(match.startTime),
+      z = a + duration * 60000;
+    const parts = slots.filter((s) => Date.parse(s.startTime) >= a && Date.parse(s.startTime) < z);
+    if (parts.length === duration / 30 && parts.every((s) => s.available)) {
+      setStart(match.startTime);
+    }
+  }, [prefillFrom, start, duration, availability.data]);
   function selectable(slot) {
     const slots = availability.data?.data.slots || [];
     const a = Date.parse(slot.startTime),
@@ -311,6 +332,29 @@ export default function CourtDetail() {
                   <p className="error-box" role="alert">
                     Giờ này vừa được giữ. Chọn khung giờ khác.
                   </p>
+                )}
+                {q && !quote.loading && q.lines?.length > 0 && (
+                  <div className="quote-lines" aria-label="Chi tiết báo giá theo khung 30 phút">
+                    <div className="quote-lines-heading">
+                      <small>Chi tiết từng khung 30 phút</small>
+                      {q.durationMinutes != null && <small>{q.durationMinutes} phút</small>}
+                    </div>
+                    <ul>
+                      {q.lines.map((line) => {
+                        const slotClock = clockTime(line.startTime);
+                        const isPeak = slotClock >= '17:00' && slotClock < '22:00';
+                        return (
+                          <li key={line.startTime}>
+                            <span>
+                              {slotClock}–{clockTime(line.endTime)}
+                              {isPeak && <em className="peak-tag">Cao điểm</em>}
+                            </span>
+                            <strong>{money(line.amount)}</strong>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
                 )}
                 <div className="total-row">
                   <span>Tổng báo giá</span>

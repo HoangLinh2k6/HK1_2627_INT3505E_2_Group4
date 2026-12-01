@@ -418,16 +418,48 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
           items = items.filter((v) => normal(v.name + ' ' + v.address).includes(normal(q.keyword)));
         if (q.city) items = items.filter((v) => v.city === q.city);
         if (q.district) items = items.filter((v) => v.district === q.district);
-        if (q.sportTypeId || q.teamSize || q.maxPrice)
+        const hasTimeWindow = Boolean((q.start && q.end) || q.date);
+        if (q.sportTypeId || q.teamSize || q.maxPrice || hasTimeWindow)
           items = items.filter((v) =>
-            state.courts.some(
-              (c) =>
-                c.venueId === v.id &&
-                c.status === 'active' &&
-                (!q.sportTypeId || c.sportTypeId === q.sportTypeId) &&
-                (!q.teamSize || c.teamSize === Number(q.teamSize)) &&
-                (!q.maxPrice || c.basePricePerHour <= Number(q.maxPrice)),
-            ),
+            state.courts.some((c) => {
+              if (c.venueId !== v.id || c.status !== 'active') return false;
+              if (q.sportTypeId && c.sportTypeId !== q.sportTypeId) return false;
+              if (q.teamSize && c.teamSize !== Number(q.teamSize)) return false;
+              if (!hasTimeWindow) {
+                return !q.maxPrice || c.basePricePerHour <= Number(q.maxPrice);
+              }
+              if (q.start && q.end) {
+                const sMs = Date.parse(q.start),
+                  eMs = Date.parse(q.end);
+                if (
+                  !Number.isFinite(sMs) ||
+                  !Number.isFinite(eMs) ||
+                  sMs <= now() ||
+                  clockTime(sMs) < v.openTime ||
+                  clockTime(eMs) > v.closeTime ||
+                  blocked(c.id, sMs, eMs)
+                )
+                  return false;
+                for (let t = sMs; t < eMs; t += 1800000) {
+                  const peak = clockTime(t) >= '17:00' && clockTime(t) < '22:00';
+                  const eff = c.basePricePerHour + (peak ? 100000 : 0);
+                  if (q.maxPrice && eff > Number(q.maxPrice)) return false;
+                }
+                return true;
+              }
+              const sMs = Date.parse(`${q.date}T${q.from || v.openTime}:00+07:00`),
+                eMs = Date.parse(`${q.date}T${q.to || v.closeTime}:00+07:00`),
+                openMs = Date.parse(`${q.date}T${v.openTime}:00+07:00`),
+                closeMs = Date.parse(`${q.date}T${v.closeTime}:00+07:00`);
+              for (let t = Math.max(sMs, openMs); t + 1800000 <= Math.min(eMs, closeMs); t += 1800000) {
+                if (t <= now()) continue;
+                const peak = clockTime(t) >= '17:00' && clockTime(t) < '22:00';
+                const eff = c.basePricePerHour + (peak ? 100000 : 0);
+                if ((!q.maxPrice || eff <= Number(q.maxPrice)) && !blocked(c.id, t, t + 1800000))
+                  return true;
+              }
+              return false;
+            }),
           );
         items = items.map(venueView);
         const sort = q.sort || '-rating,minPrice';
@@ -513,6 +545,19 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
         return single(courtView(c), 201, `/courts/${c.id}`);
       }
       if (p[0] === 'courts') {
+        if (p.length === 1 && method === 'GET') {
+          const venueId = url.searchParams.get('venueId');
+          const rows = state.courts
+            .filter((c) => {
+              if (venueId && c.venueId !== venueId) return false;
+              const v = state.venues.find((x) => x.id === c.venueId);
+              if (!v) return false;
+              const mine = user?.role === 'OWNER' && user.id === v.ownerId;
+              return mine || (v.status === 'active' && c.status === 'active');
+            })
+            .map(courtView);
+          return response({ data: rows });
+        }
         const c = visibleCourt(p[1], user),
           v = found(state.venues, c.venueId, 'cơ sở');
         if (p[2] === 'quote')
@@ -669,10 +714,36 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
         attempts.set(token, { fingerprint, data: structuredClone(payment) });
         return single(payment, 201, `/payments/${payment.id}`);
       }
-      if (p[0] === 'payments' && method === 'GET') {
-        const payment = found(state.payments, p[1], 'thanh toán');
-        bookingAccess(payment.bookingId, required());
-        return single(payment);
+      if (p[0] === 'payments') {
+        const me = required(),
+          payment = found(state.payments, p[1], 'thanh toán'),
+          b = bookingAccess(payment.bookingId, me);
+        if (p.length === 2 && method === 'GET') return single(payment);
+        if (p.length === 3 && p[2] === 'confirm' && method === 'POST') {
+          owner(me, found(state.venues, b.venueId, 'cơ sở'));
+          if (payment.status === 'succeeded') return single(payment);
+          if (payment.status === 'failed')
+            fail(409, 'INVALID_STATE', 'Lượt thanh toán đã hủy không thể xác nhận.');
+          Object.assign(payment, {
+            status: 'succeeded',
+            paidAt: stamp(),
+            transactionRef: body?.transactionRef || `MOCK-${id().slice(0, 8)}`,
+          });
+          b.paymentStatus = 'paid';
+          return single(payment);
+        }
+        if (p.length === 3 && p[2] === 'cancel' && method === 'POST') {
+          if (payment.status === 'failed') return single(payment);
+          if (payment.status === 'succeeded')
+            fail(409, 'INVALID_STATE', 'Lượt thanh toán đã thành công không thể hủy.');
+          payment.status = 'failed';
+          b.paymentStatus = state.payments.some(
+            (x) => x.bookingId === b.id && x.status === 'succeeded',
+          )
+            ? 'paid'
+            : 'unpaid';
+          return single(payment);
+        }
       }
       if (p[0] === 'bookings' && (p[2] === 'services' || p[2] === 'check-in' || p[2] === 'check-out')) {
         const me = required(),
@@ -849,6 +920,13 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
         return single(review, 201, `/reviews/${review.id}`);
       }
       if (p[0] === 'reviews') {
+        if (p.length === 1 && method === 'GET') {
+          const rows = state.reviews.filter((r) => {
+            const v = state.venues.find((x) => x.id === r.venueId);
+            return v && (v.status === 'active' || (user?.role === 'OWNER' && v.ownerId === user.id));
+          });
+          return response({ data: rows });
+        }
         const me = required(),
           r = found(state.reviews, p[1], 'đánh giá');
         if (r.userId !== me.id)

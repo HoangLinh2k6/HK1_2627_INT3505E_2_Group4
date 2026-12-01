@@ -30,6 +30,7 @@ export const venueApi = {
   remove: (id, etag) => remove(`/venues/${id}`, etag),
 };
 export const courtApi = {
+  list: (params, signal) => get('/courts', params, signal),
   get: (id, signal) => get(`/courts/${id}`, {}, signal),
   availability: (id, date, signal) => get(`/courts/${id}/availability`, { date }, signal),
   quote: (id, start, end, signal) => get(`/courts/${id}/quote`, { start, end }, signal),
@@ -82,8 +83,12 @@ export const paymentApi = {
   list: (bookingId, signal) => get(`/bookings/${bookingId}/payments`, {}, signal),
   create: (bookingId, method, key) => post(`/bookings/${bookingId}/payments`, { method }, key),
   get: (id, signal) => get(`/payments/${id}`, {}, signal),
+  confirm: (id, transactionRef) =>
+    post(`/payments/${id}/confirm`, transactionRef ? { transactionRef } : {}),
+  cancel: (id) => post(`/payments/${id}/cancel`, {}),
 };
 export const reviewApi = {
+  listAll: (signal) => get('/reviews', {}, signal),
   list: (venueId, params, signal) => get(`/venues/${venueId}/reviews`, params, signal),
   create: (venueId, body) => post(`/venues/${venueId}/reviews`, body),
   update: (id, body) => put(`/reviews/${id}`, body),

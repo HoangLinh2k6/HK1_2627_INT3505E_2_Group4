@@ -48,6 +48,9 @@ public class VenueController {
         if (venue.getStatus() == null) {
             venue.setStatus(VenueStatus.ACTIVE);
         }
+        if (venue.getImageKey() != null) {
+            venue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(venueService.createVenue(venue));
     }
 
@@ -78,6 +81,23 @@ public class VenueController {
             errors.add(FieldError.of("closeTime", "INVALID_TIME_RANGE",
                     "closeTime (" + venue.getCloseTime() + ") must be after openTime (" + venue.getOpenTime() + ").",
                     venue.getCloseTime().toString()));
+        }
+        if (venue.getImageKey() != null && venue.getImageKey().strip().length() > 64) {
+            errors.add(FieldError.of("imageKey", "Size",
+                    "imageKey must not exceed 64 characters.", venue.getImageKey()));
+        }
+        if (venue.getAmenities() != null) {
+            if (venue.getAmenities().size() > 20) {
+                errors.add(FieldError.of("amenities", "Size", "amenities must not contain more than 20 items."));
+            } else {
+                for (String item : venue.getAmenities()) {
+                    if (item == null || !item.strip().matches("[A-Za-z0-9_-]{1,32}")) {
+                        errors.add(FieldError.of("amenities", "Pattern",
+                                "Each amenity key must be 1 to 32 characters matching [A-Za-z0-9_-].", item));
+                        break;
+                    }
+                }
+            }
         }
         if (!errors.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_ERROR",

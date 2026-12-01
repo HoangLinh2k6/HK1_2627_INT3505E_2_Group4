@@ -1705,6 +1705,98 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /payments/{id}/confirm:
+    post:
+      operationId: confirmPayment
+      tags:
+        - Payments
+      summary: Chủ sân xác nhận đã thu tiền cho bản ghi thanh toán đang chờ
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: *a2
+          example: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentConfirmInput"
+      responses:
+        "200":
+          description: Đã xác nhận thu tiền (hoặc trả lại kết quả hiện có nếu đã xác nhận trước đó)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401":
+          description: Thiếu phiên xác thực hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Chỉ OWNER của cơ sở thuộc lịch đặt được xác nhận thu tiền.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy bản ghi thanh toán hoặc ngoài phạm vi quản lý.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Bản ghi thanh toán đã bị hủy/thất bại hoặc trạng thái lịch đặt không hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /payments/{id}/cancel:
+    post:
+      operationId: cancelPayment
+      tags:
+        - Payments
+      summary: Hủy lượt thanh toán đang chờ (để đổi phương thức hoặc ghi nhận thất bại)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: *a2
+          example: 1
+      responses:
+        "200":
+          description: Đã chuyển trạng thái thanh toán sang FAILED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401":
+          description: Thiếu phiên xác thực hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Không có quyền thao tác.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy bản ghi thanh toán hoặc ngoài phạm vi truy cập.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Bản ghi thanh toán đã thành công không thể hủy.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /reviews:
     get:
       operationId: listReviews
@@ -3280,6 +3372,13 @@ components:
           example: 23:00:00
         status: &a10
           $ref: "#/components/schemas/VenueStatus"
+        amenities:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+        imageKey: *a5
     VenueInput:
       type: object
       required:
@@ -3293,6 +3392,11 @@ components:
         openTime: *a8
         closeTime: *a9
         status: *a10
+        amenities:
+          type: array
+          items:
+            type: string
+        imageKey: *a5
       description: OWNER được lấy từ phiên. Tạo mới mặc định ACTIVE nếu bỏ status. PUT gán lại toàn bộ các trường có
         thể chỉnh sửa, vì vậy cần gửi đủ trường muốn giữ.
     Court:
@@ -3310,6 +3414,12 @@ components:
             - "null"
         status:
           $ref: "#/components/schemas/CourtStatus"
+        teamSize:
+          type:
+            - integer
+            - "null"
+        description: *a5
+        imageKey: *a5
     CourtInput:
       type: object
       required:
@@ -3325,6 +3435,12 @@ components:
           maximum: 100000000
         status:
           $ref: "#/components/schemas/CourtStatus"
+        teamSize:
+          type:
+            - integer
+            - "null"
+        description: *a5
+        imageKey: *a5
       description: venue lấy từ path. Mặc định AVAILABLE. Bỏ giá khi tạo sẽ khiến sân chưa có slot đặt được.
     CourtUpdate:
       type: object
@@ -3339,7 +3455,13 @@ components:
           maximum: 100000000
         status:
           $ref: "#/components/schemas/CourtStatus"
-      description: PUT hiện chỉ thay các trường khác null. Bỏ trường để giữ giá trị hiện tại. Venue của sân giữ theo
+        teamSize:
+          type:
+            - integer
+            - "null"
+        description: *a5
+        imageKey: *a5
+      description: PUT hiện chỉ thay các trường khác null (riêng teamSize có thể gửi null để xóa cấu hình đội). Venue của sân giữ theo
         bản ghi hiện có.
     BookingInput:
       type: object
@@ -3354,6 +3476,7 @@ components:
           $ref: "#/components/schemas/BookingTime"
         endTime:
           $ref: "#/components/schemas/BookingTime"
+        note: *a5
     Booking:
       type: object
       properties:
@@ -3382,6 +3505,8 @@ components:
           type:
             - string
             - "null"
+        note: *a5
+        cancelReason: *a5
       description: Thời gian của entity được serialize dạng local date-time. requestKey và passwordHash được ẩn khỏi JSON.
     PaymentInput:
       type: object
@@ -3390,6 +3515,16 @@ components:
       properties:
         method:
           $ref: "#/components/schemas/PaymentMethod"
+    PaymentConfirmInput:
+      type: object
+      properties:
+        transactionRef: *a5
+    PaymentStatus:
+      type: string
+      enum:
+        - PENDING
+        - SUCCEEDED
+        - FAILED
     Payment:
       type: object
       properties:
@@ -3399,8 +3534,14 @@ components:
         amount: *a11
         method:
           $ref: "#/components/schemas/PaymentMethod"
+        status:
+          $ref: "#/components/schemas/PaymentStatus"
         transactionRef: *a5
         paidAt:
+          type:
+            - string
+            - "null"
+        createdAt:
           type:
             - string
             - "null"

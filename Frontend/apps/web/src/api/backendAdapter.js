@@ -96,7 +96,10 @@ function unwrapCollection(payload) {
   return [];
 }
 
-function buildForwardHeaders(incomingHeaders, { includeIdempotency = false } = {}) {
+function buildForwardHeaders(
+  incomingHeaders,
+  { includeIdempotency = false, includeIfMatch = false } = {},
+) {
   const incoming = new Headers(incomingHeaders || {});
   const out = {};
   const auth = incoming.get('Authorization');
@@ -105,29 +108,43 @@ function buildForwardHeaders(incomingHeaders, { includeIdempotency = false } = {
     const key = incoming.get('Idempotency-Key');
     if (key) out['Idempotency-Key'] = key;
   }
+  if (includeIfMatch) {
+    const match = incoming.get('If-Match');
+    if (match) out['If-Match'] = match;
+  }
   return out;
 }
 
-function paginate(rows, url) {
+function parsePageParams(url, defaultLimit = 6) {
   const page = Number(url.searchParams.get('page') || 1);
-  const limit = Number(url.searchParams.get('limit') || 6);
+  const limit = Number(url.searchParams.get('limit') || defaultLimit);
   const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
-  const safeLimit = Number.isInteger(limit) && limit >= 1 && limit <= 50 ? limit : 6;
-  const totalPages = Math.max(1, Math.ceil(rows.length / safeLimit));
+  const safeLimit = Number.isInteger(limit) && limit >= 1 && limit <= 50 ? limit : defaultLimit;
+  return { safePage, safeLimit };
+}
+
+function paginateEnvelope(slice, url, safePage, safeLimit, total) {
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
   const link = (p) => {
     const u = new URL(url);
     u.searchParams.set('page', String(p));
     return `/api/v1${u.pathname}${u.search}`;
   };
   return {
-    data: rows.slice((safePage - 1) * safeLimit, safePage * safeLimit),
-    meta: { page: safePage, limit: safeLimit, total: rows.length, totalPages },
+    data: slice,
+    meta: { page: safePage, limit: safeLimit, total, totalPages },
     links: {
       self: link(safePage),
       prev: safePage > 1 ? link(safePage - 1) : null,
-      next: safePage * safeLimit < rows.length ? link(safePage + 1) : null,
+      next: safePage * safeLimit < total ? link(safePage + 1) : null,
     },
   };
+}
+
+function paginate(rows, url) {
+  const { safePage, safeLimit } = parsePageParams(url, 6);
+  const slice = rows.slice((safePage - 1) * safeLimit, safePage * safeLimit);
+  return paginateEnvelope(slice, url, safePage, safeLimit, rows.length);
 }
 
 function jsonResponse(data, status = 200, headers = {}) {
@@ -137,21 +154,24 @@ function jsonResponse(data, status = 200, headers = {}) {
   });
 }
 
-function problemResponse(status, code, detail, instance = '') {
-  return new Response(
-    JSON.stringify({
-      type: `urn:keosan:problem:${code.toLowerCase().replaceAll('_', '-')}`,
-      title: 'Request failed',
-      status,
-      detail,
-      code,
-      instance,
-    }),
-    {
-      status,
-      headers: { 'Content-Type': 'application/problem+json', 'Cache-Control': 'no-store' },
-    },
-  );
+function problemResponse(status, code, detail, instance = '', problem = null) {
+  const resolvedCode = problem?.code || code || `HTTP_${status}`;
+  const body = {
+    type:
+      problem?.type ||
+      `urn:keosan:problem:${String(resolvedCode).toLowerCase().replaceAll('_', '-')}`,
+    title: problem?.title || 'Request failed',
+    status,
+    detail: problem?.detail || detail,
+    code: resolvedCode,
+    instance: problem?.instance || instance,
+    ...(problem?.timestamp ? { timestamp: problem.timestamp } : {}),
+    ...(Array.isArray(problem?.errors) && problem.errors.length ? { errors: problem.errors } : {}),
+  };
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/problem+json', 'Cache-Control': 'no-store' },
+  });
 }
 
 export function createBackendTransport({ fetchImpl, storage: customStorage, now = () => Date.now() } = {}) {
@@ -234,9 +254,36 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         payload?.message ||
         payload?.error ||
         `Lỗi từ máy chủ (${res.status}).`;
-      throw { status: res.status, code: `HTTP_${res.status}`, detail };
+      const code = payload?.code || `HTTP_${res.status}`;
+      throw {
+        status: res.status,
+        code,
+        detail,
+        problem: payload && typeof payload === 'object' ? payload : null,
+      };
     }
     return payload;
+  }
+
+  // Fetch all pages from a Spring Page<T> endpoint when totalPages > 1 (capped at 10 pages = 1000 items).
+  async function fetchAllSpringPages(baseUrl, pathPrefix, baseParams, options) {
+    const p0 = new URLSearchParams(baseParams);
+    p0.set('page', '0');
+    if (!p0.has('size')) p0.set('size', '100');
+    const first = await callBackend(baseUrl, `${pathPrefix}?${p0}`, options);
+    if (!first) return [];
+    const firstItems = unwrapCollection(first);
+    const totalPages = Math.min(Number(first?.totalPages || 1), 10);
+    if (totalPages <= 1) return firstItems;
+    const restPages = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, idx) => {
+        const pn = new URLSearchParams(baseParams);
+        pn.set('page', String(idx + 1));
+        pn.set('size', p0.get('size'));
+        return callBackend(baseUrl, `${pathPrefix}?${pn}`, options);
+      }),
+    );
+    return [firstItems, ...restPages.map(unwrapCollection)].flat();
   }
 
   function normalizeUser(raw, fallback) {
@@ -265,16 +312,27 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
     const statusRaw = String(c.status || 'AVAILABLE').toUpperCase();
     const rawPrice = c.basePricePerHour !== undefined ? c.basePricePerHour : null;
     const basePricePerHour = rawPrice != null && rawPrice !== '' ? Number(rawPrice) : null;
+    const sportName = c.sportType?.name || saved.sportName || 'Bóng đá';
+    let teamSize;
+    if (c.teamSize !== undefined && c.teamSize !== null) {
+      teamSize = Number(c.teamSize);
+    } else if (saved.teamSize !== undefined) {
+      teamSize = saved.teamSize;
+    } else if (c.teamSize === null && !/bóng\s*đá|football/i.test(`${c.name || ''} ${sportName}`)) {
+      teamSize = null;
+    } else {
+      teamSize = inferTeamSize(c.name);
+    }
     return {
       id,
       venueId: resolvedVenueId,
       sportTypeId: String(c.sportType?.id ?? c.sportTypeId ?? saved.sportTypeId ?? ''),
-      sportName: c.sportType?.name || saved.sportName || 'Bóng đá',
+      sportName,
       name: c.name || saved.name || `Sân ${id}`,
-      teamSize: saved.teamSize !== undefined ? saved.teamSize : inferTeamSize(c.name),
+      teamSize,
       basePricePerHour,
-      description: saved.description || c.description || '',
-      imageKey: saved.imageKey || c.imageKey || defaultImageKey(id),
+      description: c.description ?? saved.description ?? '',
+      imageKey: c.imageKey || saved.imageKey || defaultImageKey(id),
       status: statusRaw === 'AVAILABLE' || statusRaw === 'ACTIVE' ? 'active' : 'inactive',
       version: Number(saved.version || 1),
     };
@@ -315,8 +373,11 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       closeTime: fromLocalTime(v.closeTime, '23:00'),
       timezone: 'Asia/Ho_Chi_Minh',
       status: statusRaw === 'ACTIVE' ? 'active' : 'inactive',
-      amenities: saved.amenities || ['parking', 'lights', 'water'],
-      imageKey: saved.imageKey || defaultImageKey(id),
+      amenities:
+        Array.isArray(v.amenities) && v.amenities.length
+          ? v.amenities
+          : saved.amenities || ['parking', 'lights', 'water'],
+      imageKey: v.imageKey || saved.imageKey || defaultImageKey(id),
       version: Number(saved.version || 1),
       courtCount: activeCourts.length,
       courtTypes,
@@ -333,16 +394,22 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
   function normalizePayment(p, bookingIdFallback) {
     const id = String(p.id);
     const paidAt = p.paidAt ? fromLocalDateTime(p.paidAt) : null;
+    const rawStatus = p.status ? String(p.status).toLowerCase() : paidAt ? 'succeeded' : 'pending';
+    const status = ['pending', 'succeeded', 'failed'].includes(rawStatus)
+      ? rawStatus
+      : paidAt
+        ? 'succeeded'
+        : 'pending';
     return {
       id,
       bookingId: String(p.booking?.id ?? p.bookingId ?? bookingIdFallback ?? ''),
       amount: Number(p.amount || 0),
       currency: 'VND',
       method: String(p.method || 'BANK_TRANSFER').toLowerCase(),
-      status: paidAt ? 'succeeded' : 'pending',
+      status,
       transactionRef: p.transactionRef || null,
       paidAt,
-      createdAt: paidAt || new Date(now()).toISOString(),
+      createdAt: p.createdAt ? fromLocalDateTime(p.createdAt) : paidAt || new Date(now()).toISOString(),
       checkoutUrl: null,
     };
   }
@@ -406,8 +473,8 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       expiresAt: b.expiresAt ? fromLocalDateTime(b.expiresAt) : null,
       checkedInAt: b.checkedInAt ? fromLocalDateTime(b.checkedInAt) : null,
       checkedOutAt: b.checkedOutAt ? fromLocalDateTime(b.checkedOutAt) : null,
-      note: saved.note || '',
-      cancelReason: saved.cancelReason || '',
+      note: b.note || saved.note || '',
+      cancelReason: b.cancelReason || saved.cancelReason || '',
       paymentStatus,
       review,
       createdAt: startTime || new Date(now()).toISOString(),
@@ -866,12 +933,11 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
           if (canUseCatalogCache && catalogCache.items && now() - catalogCache.timestamp < CACHE_TTL_MS) {
             items = catalogCache.items;
           } else {
-            const all = await callBackend(baseUrl, `/venues?${serverParams}`, {
+            const rawVenues = await fetchAllSpringPages(baseUrl, '/venues', serverParams, {
               headers: authHeaders,
               signal,
               allowNotFound: true,
             });
-            const rawVenues = unwrapCollection(all);
             items = await hydrateVenueItems(baseUrl, rawVenues, signal, authHeaders);
             if (canUseCatalogCache) catalogCache = { timestamp: now(), items };
           }
@@ -926,6 +992,8 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             openTime: toLocalTime(body.openTime),
             closeTime: toLocalTime(body.closeTime),
             status: body.status === 'inactive' ? 'INACTIVE' : 'ACTIVE',
+            ...(Array.isArray(body.amenities) ? { amenities: body.amenities } : {}),
+            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
           };
           const created = await callBackend(baseUrl, '/venues', {
             method: 'POST',
@@ -969,10 +1037,12 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             openTime: toLocalTime(body.openTime),
             closeTime: toLocalTime(body.closeTime),
             status: body.status === 'inactive' ? 'INACTIVE' : 'ACTIVE',
+            ...(Array.isArray(body.amenities) ? { amenities: body.amenities } : {}),
+            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
           };
           const updated = await callBackend(baseUrl, `/venues/${vid}`, {
             method: 'PUT',
-            headers: authHeaders,
+            headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             body: payload,
             signal,
           });
@@ -992,7 +1062,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         if (method === 'DELETE') {
           await callBackend(baseUrl, `/venues/${vid}`, {
             method: 'DELETE',
-            headers: authHeaders,
+            headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             signal,
           });
           return jsonResponse(null, 204);
@@ -1036,6 +1106,9 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             name: body.name,
             sportType: { id: Number(body.sportTypeId) || 1 },
             ...(hasPrice ? { basePricePerHour: Math.round(priceNum) } : {}),
+            ...(body.teamSize !== undefined ? { teamSize: body.teamSize ?? null } : {}),
+            ...(body.description !== undefined ? { description: body.description } : {}),
+            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
             status: body.status === 'inactive' ? 'INACTIVE' : 'AVAILABLE',
           };
           const created = await callBackend(baseUrl, `/venues/${vid}/courts`, {
@@ -1141,10 +1214,23 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         }
       }
 
-      // 7. Courts (/courts/{id}, /availability, /quote)
+      // 7. Courts (/courts, /courts/{id}, /availability, /quote)
       if (p[0] === 'courts') {
-        const cid = p[1];
         const meta = getMeta();
+        if (p.length === 1 && method === 'GET') {
+          const venueId = url.searchParams.get('venueId');
+          const query = venueId ? `?venueId=${encodeURIComponent(venueId)}` : '';
+          const rawList = await callBackend(baseUrl, `/courts${query}`, {
+            headers: authHeaders,
+            signal,
+            allowNotFound: true,
+          });
+          const courts = unwrapCollection(rawList)
+            .map((c) => normalizeCourt(c, venueId || undefined, meta))
+            .filter((c) => !venueId || c.venueId === String(venueId));
+          return jsonResponse({ data: courts });
+        }
+        const cid = p[1];
         if (p[2] === 'availability' && method === 'GET') {
           const date = url.searchParams.get('date') || '';
           const raw = await callBackend(
@@ -1203,13 +1289,16 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             ...(body.name !== undefined ? { name: body.name } : {}),
             ...(body.sportTypeId ? { sportType: { id: Number(body.sportTypeId) } } : {}),
             ...(hasPrice ? { basePricePerHour: Math.round(priceNum) } : {}),
+            ...(body.teamSize !== undefined ? { teamSize: body.teamSize ?? null } : {}),
+            ...(body.description !== undefined ? { description: body.description } : {}),
+            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
             ...(body.status !== undefined
               ? { status: body.status === 'inactive' ? 'INACTIVE' : 'AVAILABLE' }
               : {}),
           };
           const updated = await callBackend(baseUrl, `/courts/${cid}`, {
             method: 'PUT',
-            headers: authHeaders,
+            headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             body: payload,
             signal,
           });
@@ -1232,7 +1321,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         if (method === 'DELETE') {
           await callBackend(baseUrl, `/courts/${cid}`, {
             method: 'DELETE',
-            headers: authHeaders,
+            headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             signal,
           });
           return jsonResponse(null, 204);
@@ -1243,16 +1332,20 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       if ((p[0] === 'users' && p[2] === 'bookings') || (p[0] === 'venues' && p[2] === 'bookings')) {
         const isVenueScope = p[0] === 'venues';
         const directPath = isVenueScope
-          ? `/venues/${encodeURIComponent(String(p[1]))}/bookings?page=0&size=100`
-          : '/users/me/bookings?page=0&size=100';
+          ? `/venues/${encodeURIComponent(String(p[1]))}/bookings`
+          : '/users/me/bookings';
 
-        const directPage = await callBackend(baseUrl, directPath, {
-          headers: authHeaders,
-          signal,
-          allowNotFound: true,
-        });
+        const rawRows = await fetchAllSpringPages(
+          baseUrl,
+          directPath,
+          new URLSearchParams({ size: '100' }),
+          {
+            headers: authHeaders,
+            signal,
+            allowNotFound: true,
+          },
+        );
 
-        const rawRows = unwrapCollection(directPage);
         let rows = await hydrateBookings(baseUrl, rawRows, signal, authHeaders);
         const status = url.searchParams.get('status');
         const date = url.searchParams.get('date');
@@ -1270,6 +1363,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             court: { id: Number(body.courtId) },
             startTime: toLocalDateTime(body.startTime),
             endTime: toLocalDateTime(body.endTime),
+            ...(body.note ? { note: body.note } : {}),
           };
           const created = await callBackend(baseUrl, '/bookings', {
             method: 'POST',
@@ -1337,7 +1431,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
               : 'BANK_TRANSFER';
             const created = await callBackend(baseUrl, `/bookings/${bid}/payments`, {
               method: 'POST',
-              headers: authHeaders,
+              headers: buildForwardHeaders(headers, { includeIdempotency: true }),
               body: { method: validMethod },
               signal,
             });
@@ -1399,6 +1493,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
           await callBackend(baseUrl, `/bookings/${bid}/${p[2]}`, {
             method: 'PATCH',
             headers: authHeaders,
+            ...(p[2] === 'cancel' && body.reason ? { body: { reason: body.reason } } : {}),
             signal,
           });
           if (p[2] === 'cancel' && body.reason) {
@@ -1453,25 +1548,54 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         }
       }
 
-      // 10. Payments single read
-      if (p[0] === 'payments' && method === 'GET') {
-        const rawP = await callBackend(baseUrl, `/payments/${p[1]}`, {
-          headers: authHeaders,
-          signal,
-        });
-        return jsonResponse({ data: normalizePayment(rawP) });
+      // 10. Payments single read, owner confirm & cancel
+      if (p[0] === 'payments') {
+        if (p.length === 2 && method === 'GET') {
+          const rawP = await callBackend(baseUrl, `/payments/${p[1]}`, {
+            headers: authHeaders,
+            signal,
+          });
+          return jsonResponse({ data: normalizePayment(rawP) });
+        }
+        if (p.length === 3 && p[2] === 'confirm' && method === 'POST') {
+          const confirmed = await callBackend(baseUrl, `/payments/${p[1]}/confirm`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: body?.transactionRef ? { transactionRef: body.transactionRef } : {},
+            signal,
+          });
+          return jsonResponse({ data: normalizePayment(confirmed) });
+        }
+        if (p.length === 3 && p[2] === 'cancel' && method === 'POST') {
+          const cancelled = await callBackend(baseUrl, `/payments/${p[1]}/cancel`, {
+            method: 'POST',
+            headers: authHeaders,
+            signal,
+          });
+          return jsonResponse({ data: normalizePayment(cancelled) });
+        }
       }
 
-      // 11. Reviews (/venues/{venueId}/reviews, /reviews/{id})
+      // 11. Reviews (/venues/{venueId}/reviews, /reviews, /reviews/{id})
       if (p[0] === 'venues' && p[2] === 'reviews') {
         const vid = p[1];
         if (method === 'GET') {
-          const rawPage = await callBackend(baseUrl, `/venues/${vid}/reviews?page=0&size=50`, {
-            headers: authHeaders,
-            signal,
-            allowNotFound: true,
-          });
+          const { safePage, safeLimit } = parsePageParams(url, 6);
+          const rawPage = await callBackend(
+            baseUrl,
+            `/venues/${vid}/reviews?page=${safePage - 1}&size=${safeLimit}`,
+            {
+              headers: authHeaders,
+              signal,
+              allowNotFound: true,
+            },
+          );
           const rows = unwrapCollection(rawPage).map((r) => normalizeReview(r, vid));
+          if (rawPage && Array.isArray(rawPage.content) && Number.isFinite(Number(rawPage.totalElements))) {
+            const total = Number(rawPage.totalElements);
+            const slice = rows.length > safeLimit ? rows.slice(0, safeLimit) : rows;
+            return jsonResponse(paginateEnvelope(slice, url, safePage, safeLimit, total));
+          }
           return jsonResponse(paginate(rows, url));
         }
         if (method === 'POST') {
@@ -1490,6 +1614,14 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       }
 
       if (p[0] === 'reviews') {
+        if (p.length === 1 && method === 'GET') {
+          const list = await callBackend(baseUrl, '/reviews', {
+            headers: authHeaders,
+            signal,
+            allowNotFound: true,
+          });
+          return jsonResponse({ data: unwrapCollection(list).map((r) => normalizeReview(r)) });
+        }
         if (method === 'PUT') {
           const updated = await callBackend(baseUrl, `/reviews/${p[1]}`, {
             method: 'PUT',
@@ -1547,7 +1679,15 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       return problemResponse(404, 'NOT_FOUND', 'Chưa hỗ trợ endpoint này.', path);
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
-      if (error?.status) return problemResponse(error.status, error.code || 'BACKEND_ERROR', error.detail, path);
+      if (error?.status) {
+        return problemResponse(
+          error.status,
+          error.code || 'BACKEND_ERROR',
+          error.detail,
+          path,
+          error.problem,
+        );
+      }
       return problemResponse(502, 'NETWORK_ERROR', error?.message || 'Không thể kết nối backend.', path);
     }
   }

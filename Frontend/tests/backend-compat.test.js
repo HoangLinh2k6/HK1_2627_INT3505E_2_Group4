@@ -274,6 +274,8 @@ function createMockSpringBackend() {
       const date = url.searchParams.get('date');
       const from = url.searchParams.get('from');
       const to = url.searchParams.get('to');
+      const exactStart = url.searchParams.get('start');
+      const exactEnd = url.searchParams.get('end');
 
       const matched = state.venues.filter((v) => {
         if (v.status !== 'ACTIVE') return false;
@@ -285,10 +287,21 @@ function createMockSpringBackend() {
           `${v.name} ${v.address} ${v.district} ${v.city}`.toLowerCase().includes(q) ||
           venueCourts.some((c) => c.name.toLowerCase().includes(q));
         if (!matchesKeyword) return false;
-        if (!sportTypeId && !maxPrice && !date) return true;
+        if (!sportTypeId && !maxPrice && !date && !exactStart) return true;
         return venueCourts.some((c) => {
           if (c.basePricePerHour == null || c.basePricePerHour <= 0) return false;
           if (sportTypeId && String(c.sportType.id) !== sportTypeId) return false;
+          if (exactStart && exactEnd) {
+            const sMs = parseLocalMs(exactStart);
+            const eMs = parseLocalMs(exactEnd);
+            if (hasOverlap(c.id, sMs, eMs)) return false;
+            for (let t = sMs; t < eMs; t += 1800000) {
+              const hour = Number(toLocalIso(t).slice(11, 13));
+              const eff = c.basePricePerHour + (hour >= 17 && hour < 22 ? 100000 : 0);
+              if (maxPrice && eff > Number(maxPrice)) return false;
+            }
+            return true;
+          }
           if (!date) {
             return !maxPrice || c.basePricePerHour <= Number(maxPrice);
           }
@@ -322,10 +335,47 @@ function createMockSpringBackend() {
       return json(state.venues.filter((v) => v.owner.id === principal.userId));
     }
 
-    if (/^\/venues\/\d+$/.test(path) && method === 'GET') {
+    if (path === '/venues' && method === 'POST') {
+      if (!principal || principal.role !== 'OWNER') return problem(403, 'Access denied');
+      const created = {
+        id: state.venues.length + 10,
+        owner: { id: principal.userId },
+        name: body.name,
+        address: body.address,
+        district: body.district,
+        city: body.city,
+        description: body.description,
+        openTime: body.openTime || '06:00:00',
+        closeTime: body.closeTime || '23:00:00',
+        status: body.status || 'ACTIVE',
+        amenities: body.amenities || null,
+        imageKey: body.imageKey || null,
+      };
+      state.venues.push(created);
+      return json(created, 201);
+    }
+
+    if (/^\/venues\/\d+$/.test(path)) {
       const id = Number(path.split('/')[2]);
       const v = state.venues.find((x) => x.id === id);
-      return v ? json(v) : notFound('Venue not found');
+      if (method === 'GET') return v ? json(v) : notFound('Venue not found');
+      if (method === 'PUT') {
+        if (!principal || principal.role !== 'OWNER') return problem(403, 'Access denied');
+        if (!v) return notFound('Venue not found');
+        Object.assign(v, {
+          name: body.name,
+          address: body.address,
+          district: body.district,
+          city: body.city,
+          description: body.description,
+          openTime: body.openTime,
+          closeTime: body.closeTime,
+          status: body.status,
+          ...(body.amenities !== undefined ? { amenities: body.amenities } : {}),
+          ...(body.imageKey !== undefined ? { imageKey: body.imageKey } : {}),
+        });
+        return json(v);
+      }
     }
 
     if (/^\/venues\/\d+\/courts$/.test(path)) {
@@ -343,6 +393,9 @@ function createMockSpringBackend() {
           sportType: state.sports.find((s) => s.id === body.sportType?.id) || state.sports[0],
           name: body.name,
           basePricePerHour: body.basePricePerHour ?? null,
+          teamSize: body.teamSize ?? null,
+          description: body.description ?? null,
+          imageKey: body.imageKey ?? null,
           status: body.status || 'AVAILABLE',
         };
         state.courts.push(created);
@@ -351,7 +404,9 @@ function createMockSpringBackend() {
     }
 
     if (path === '/courts' && method === 'GET') {
-      return json(state.courts);
+      const vid = url.searchParams.get('venueId');
+      const rows = vid ? state.courts.filter((c) => c.venue.id === Number(vid)) : state.courts;
+      return json(rows);
     }
 
     if (/^\/courts\/\d+$/.test(path)) {
@@ -365,6 +420,9 @@ function createMockSpringBackend() {
         if (body.name !== undefined) c.name = body.name;
         if (body.status !== undefined) c.status = body.status;
         if (body.basePricePerHour !== undefined) c.basePricePerHour = body.basePricePerHour;
+        if ('teamSize' in body) c.teamSize = body.teamSize;
+        if (body.description !== undefined) c.description = body.description;
+        if (body.imageKey !== undefined) c.imageKey = body.imageKey;
         return json(c);
       }
     }
@@ -476,6 +534,8 @@ function createMockSpringBackend() {
         expiresAt: toLocalIso(Math.min(NOW + 30 * 60000, startMs)),
         checkedInAt: null,
         checkedOutAt: null,
+        note: body.note || null,
+        cancelReason: null,
         requestKey,
       };
       state.bookings.push(created);
@@ -497,6 +557,7 @@ function createMockSpringBackend() {
       if (!b) return notFound('Booking not found');
       b.status =
         action === 'confirm' ? 'CONFIRMED' : action === 'complete' ? 'COMPLETED' : 'CANCELLED';
+      if (action === 'cancel' && body?.reason) b.cancelReason = body.reason;
       return new Response(null, { status: 200 });
     }
 
@@ -525,11 +586,43 @@ function createMockSpringBackend() {
       }
     }
 
+    if (/^\/payments\/\d+$/.test(path) && method === 'GET') {
+      if (!principal) return problem(401, 'Authentication required');
+      const pid = Number(path.split('/')[2]);
+      const p = state.payments.find((x) => x.id === pid);
+      return p ? json(p) : notFound('Payment not found');
+    }
+
+    if (/^\/payments\/\d+\/(confirm|cancel)$/.test(path) && method === 'POST') {
+      if (!principal) return problem(401, 'Authentication required');
+      const [, , pidStr, action] = path.split('/');
+      const p = state.payments.find((x) => x.id === Number(pidStr));
+      if (!p) return notFound('Payment not found');
+      if (action === 'confirm') {
+        if (principal.role !== 'OWNER') return problem(403, 'Access denied');
+        p.status = 'SUCCEEDED';
+        p.paidAt = toLocalIso(NOW);
+        p.transactionRef = body?.transactionRef || `PAID-${p.id}`;
+        return json(p);
+      }
+      p.status = 'FAILED';
+      return json(p);
+    }
+
     if (/^\/venues\/\d+\/reviews$/.test(path)) {
       const vid = Number(path.split('/')[2]);
       if (method === 'GET') {
         const rows = state.reviews.filter((r) => r.venue.id === vid);
-        return json({ content: rows, totalElements: rows.length, totalPages: 1 });
+        const page = Number(url.searchParams.get('page') || 0);
+        const size = Number(url.searchParams.get('size') || 10);
+        const slice = rows.slice(page * size, (page + 1) * size);
+        return json({
+          content: slice,
+          totalElements: rows.length,
+          totalPages: Math.max(1, Math.ceil(rows.length / size)),
+          number: page,
+          size,
+        });
       }
       if (method === 'POST') {
         if (!principal) return problem(401, 'Authentication required');
@@ -1189,4 +1282,334 @@ test('backend adapter handles all 16 addon, check-in, check-out and Cloudinary r
   const checkedOut = await call(`/bookings/${bid}/check-out`, { method: 'POST', token: playerToken });
   assert.equal(checkedOut.status, 200);
   assert.ok(checkedOut.body.data.checkedOutAt);
+});
+
+test('backend adapter preserves RFC 9457 field errors, exact interval search, server review pagination, /payments/{id}, /courts and /reviews', async () => {
+  const spring = createMockSpringBackend();
+  const baseFetch = spring.fetchImpl;
+  const fetchImpl = async (url, options = {}) => {
+    const parsed = new URL(url, 'http://127.0.0.1:8080');
+    if (parsed.pathname === '/api/v1/auth/register' && options.method === 'POST') {
+      const payload = JSON.parse(options.body);
+      if (payload.phone === 'bad') {
+        return new Response(
+          JSON.stringify({
+            type: 'urn:keosan:problem:validation-error',
+            title: 'Bad Request',
+            status: 400,
+            detail: 'Registration validation failed for 1 field(s).',
+            instance: '/api/v1/auth/register',
+            code: 'VALIDATION_ERROR',
+            timestamp: '2026-11-09T02:00:00Z',
+            errors: [
+              {
+                field: 'phone',
+                code: 'Pattern',
+                message: 'Phone number must be 10 digits starting with 0.',
+                rejectedValue: 'bad',
+              },
+            ],
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+    }
+    return baseFetch(url, options);
+  };
+
+  const adapter = createBackendTransport({ fetchImpl, now: () => NOW });
+  async function call(path, { token, headers = {}, ...options } = {}) {
+    const res = await adapter.send(
+      path,
+      {
+        ...options,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...headers,
+        },
+      },
+      '/api/v1',
+    );
+    const body = res.status === 204 ? null : await res.json();
+    return { status: res.status, body };
+  }
+
+  // 1. RFC 9457 Problem Details code, timestamp and errors[] are preserved intact
+  const badReg = await call('/auth/register', {
+    method: 'POST',
+    body: { email: 'bad@keosan.demo', password: 'Password123', fullName: 'Test', phone: 'bad' },
+  });
+  assert.equal(badReg.status, 400);
+  assert.equal(badReg.body.code, 'VALIDATION_ERROR');
+  assert.equal(badReg.body.timestamp, '2026-11-09T02:00:00Z');
+  assert.equal(badReg.body.errors.length, 1);
+  assert.equal(badReg.body.errors[0].field, 'phone');
+
+  // 2. Standalone GET /courts, GET /courts?venueId=1, GET /users/me, GET /payments/{id}, GET /reviews
+  const allCourts = await call('/courts');
+  assert.equal(allCourts.status, 200);
+  assert.equal(allCourts.body.data.length, 2);
+
+  const venueCourts = await call('/courts?venueId=1');
+  assert.equal(venueCourts.status, 200);
+  assert.equal(venueCourts.body.data.length, 2);
+
+  const playerToken = (
+    await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'player@keosan.demo', password: 'Demo@12345' },
+    })
+  ).body.data.accessToken;
+  const ownerToken = (
+    await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'owner@keosan.demo', password: 'Demo@12345' },
+    })
+  ).body.data.accessToken;
+
+  const me = await call('/users/me', { token: playerToken });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.data.email, 'player@keosan.demo');
+
+  // 3. Exact interval search (start + end) excludes venues whose only priced court is occupied
+  const tomorrow = addDays(localDate(NOW), 1);
+  const start = slotStart(tomorrow, 18);
+  const end = slotStart(tomorrow, 19);
+
+  const freeExact = await call(
+    `/venues?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+  );
+  assert.equal(freeExact.body.data.length, 1);
+
+  const booking = await call('/bookings', {
+    method: 'POST',
+    token: playerToken,
+    headers: { 'Idempotency-Key': 'exact-search-bk-1' },
+    body: { courtId: '10', startTime: start, endTime: end },
+  });
+  const bid = booking.body.data.id;
+
+  const occupiedExact = await call(
+    `/venues?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+  );
+  assert.equal(occupiedExact.body.data.length, 0);
+
+  // 4. Confirm, create payment with Idempotency-Key forwarded, and read single GET /payments/{id}
+  await call(`/bookings/${bid}/confirm`, { method: 'POST', token: ownerToken });
+  const payRes = await call(`/bookings/${bid}/payments`, {
+    method: 'POST',
+    token: playerToken,
+    headers: { 'Idempotency-Key': 'pay-idem-99' },
+    body: { method: 'bank_transfer' },
+  });
+  assert.equal(payRes.status, 201);
+  const payPostCall = spring.calls.find(
+    (c) => c.method === 'POST' && c.path === `/bookings/${bid}/payments`,
+  );
+  assert.equal(payPostCall.headers['idempotency-key'], 'pay-idem-99');
+
+  const singlePayment = await call(`/payments/${payRes.body.data.id}`, { token: playerToken });
+  assert.equal(singlePayment.status, 200);
+  assert.equal(singlePayment.body.data.id, payRes.body.data.id);
+
+  // 5. Server-side pagination on GET /venues/{id}/reviews and standalone GET /reviews
+  spring.state.reviews.push(
+    { id: 1, venue: { id: 1 }, booking: { id: 1 }, user: { id: 1, fullName: 'A' }, rating: 5, comment: 'Tot 1', createdAt: '2026-11-10T10:00:00' },
+    { id: 2, venue: { id: 1 }, booking: { id: 2 }, user: { id: 1, fullName: 'B' }, rating: 4, comment: 'Tot 2', createdAt: '2026-11-10T11:00:00' },
+    { id: 3, venue: { id: 1 }, booking: { id: 3 }, user: { id: 1, fullName: 'C' }, rating: 5, comment: 'Tot 3', createdAt: '2026-11-10T12:00:00' },
+  );
+  const revPage2 = await call('/venues/1/reviews?page=2&limit=2');
+  assert.equal(revPage2.status, 200);
+  assert.equal(revPage2.body.data.length, 1);
+  assert.equal(revPage2.body.meta.total, 3);
+  assert.equal(revPage2.body.meta.totalPages, 2);
+  assert.ok(revPage2.body.links.prev);
+  assert.equal(revPage2.body.links.next, null);
+
+  const allReviews = await call('/reviews');
+  assert.equal(allReviews.status, 200);
+  assert.equal(allReviews.body.data.length, 3);
+});
+
+test('cross-browser metadata persistence (V004) and payment confirm/cancel lifecycle without localStorage sharing', async () => {
+  const spring = createMockSpringBackend();
+  // Override POST /bookings/{id}/payments to create PENDING payments like V004 PaymentService
+  const baseFetch = spring.fetchImpl;
+  const fetchImpl = async (url, options = {}) => {
+    const parsed = new URL(url, 'http://127.0.0.1:8080');
+    const path = parsed.pathname.replace(/^\/api\/v1/, '');
+    if (/^\/bookings\/\d+\/payments$/.test(path) && options.method === 'POST') {
+      const bid = Number(path.split('/')[2]);
+      const b = spring.state.bookings.find((x) => x.id === bid);
+      const body = JSON.parse(options.body);
+      const delivered = spring.state.orders
+        .filter((o) => o.bookingId === bid && o.deliveredAt)
+        .reduce((sum, o) => sum + o.total, 0);
+      const paidSum = spring.state.payments
+        .filter((p) => p.booking.id === bid && p.status === 'SUCCEEDED')
+        .reduce((sum, p) => sum + p.amount, 0);
+      const created = {
+        id: 900 + spring.state.payments.length,
+        booking: { id: bid },
+        amount: b.totalPrice + delivered - paidSum,
+        method: body.method,
+        status: 'PENDING',
+        transactionRef: null,
+        paidAt: null,
+        createdAt: toLocalIso(NOW),
+      };
+      spring.state.payments.push(created);
+      return new Response(JSON.stringify(created), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return baseFetch(url, options);
+  };
+
+  const makeIsolatedStorage = () => {
+    const m = new Map();
+    return {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  };
+
+  // Browser A (Owner) and Browser B (Customer) do NOT share localStorage
+  const ownerAdapter = createBackendTransport({ fetchImpl, storage: makeIsolatedStorage(), now: () => NOW });
+  const playerAdapter = createBackendTransport({ fetchImpl, storage: makeIsolatedStorage(), now: () => NOW });
+
+  const callAs = (adapter, token) => async (path, options = {}) => {
+    const res = await adapter.send(
+      path,
+      {
+        ...options,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      },
+      '/api/v1',
+    );
+    const body = res.status === 204 ? null : await res.json();
+    return { status: res.status, body };
+  };
+
+  const ownerLogin = await callAs(ownerAdapter, null)('/auth/login', {
+    method: 'POST',
+    body: { email: 'owner@keosan.demo', password: 'Demo@12345' },
+  });
+  const playerLogin = await callAs(playerAdapter, null)('/auth/login', {
+    method: 'POST',
+    body: { email: 'player@keosan.demo', password: 'Demo@12345' },
+  });
+  const ownerCall = callAs(ownerAdapter, ownerLogin.body.data.accessToken);
+  const playerCall = callAs(playerAdapter, playerLogin.body.data.accessToken);
+
+  // 1. Owner creates venue & court with V004 metadata on Browser A
+  const newVenue = await ownerCall('/venues', {
+    method: 'POST',
+    body: {
+      name: 'Cơ sở Cầu Giấy Mới',
+      address: '88 Trần Thái Tông',
+      district: 'Cầu Giấy',
+      city: 'Hà Nội',
+      description: 'Cơ sở mới khai trương',
+      openTime: '06:00',
+      closeTime: '23:00',
+      status: 'active',
+      amenities: ['parking', 'changing'],
+      imageKey: 'pitch-2',
+    },
+  });
+  assert.equal(newVenue.status, 201);
+  const vid = newVenue.body.data.id;
+
+  const newCourt = await ownerCall(`/venues/${vid}/courts`, {
+    method: 'POST',
+    body: {
+      name: 'Sân chuyên nghiệp A',
+      sportTypeId: '1',
+      teamSize: 11,
+      basePricePerHour: 500000,
+      description: 'Cỏ FIFA Quality Pro',
+      imageKey: 'pitch-3',
+      status: 'active',
+    },
+  });
+  assert.equal(newCourt.status, 201);
+  const cid = newCourt.body.data.id;
+
+  // 2. Customer on Browser B (empty localStorage) sees exact venue & court metadata from Backend
+  const remoteVenue = await playerCall(`/venues/${vid}`);
+  assert.deepEqual(remoteVenue.body.data.amenities, ['parking', 'changing']);
+  assert.equal(remoteVenue.body.data.imageKey, 'pitch-2');
+
+  const remoteCourt = await playerCall(`/courts/${cid}`);
+  assert.equal(remoteCourt.body.data.teamSize, 11);
+  assert.equal(remoteCourt.body.data.description, 'Cỏ FIFA Quality Pro');
+  assert.equal(remoteCourt.body.data.imageKey, 'pitch-3');
+
+  // 3. Customer books with note -> cancels one booking with reason -> Owner sees note & cancelReason on Browser A
+  const tomorrow = addDays(localDate(NOW), 1);
+  const bkCancel = await playerCall('/bookings', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'v004-bk-cancel' },
+    body: {
+      courtId: cid,
+      startTime: slotStart(tomorrow, 16),
+      endTime: slotStart(tomorrow, 17),
+      note: 'Nhờ bật đèn sớm 10 phút',
+    },
+  });
+  await playerCall(`/bookings/${bkCancel.body.data.id}/cancel`, {
+    method: 'POST',
+    body: { reason: 'Trời mưa to quá' },
+  });
+  const ownerSeesCancelled = await ownerCall(`/bookings/${bkCancel.body.data.id}`);
+  assert.equal(ownerSeesCancelled.body.data.note, 'Nhờ bật đèn sớm 10 phút');
+  assert.equal(ownerSeesCancelled.body.data.cancelReason, 'Trời mưa to quá');
+
+  // 4. Payment lifecycle: PENDING -> cancel (FAILED) -> new PENDING -> Owner confirm (SUCCEEDED -> paid)
+  const bkPay = await playerCall('/bookings', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'v004-bk-pay' },
+    body: {
+      courtId: cid,
+      startTime: slotStart(tomorrow, 18),
+      endTime: slotStart(tomorrow, 19),
+    },
+  });
+  const bid = bkPay.body.data.id;
+  await ownerCall(`/bookings/${bid}/confirm`, { method: 'POST' });
+
+  const attempt1 = await playerCall(`/bookings/${bid}/payments`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'v004-pay-1' },
+    body: { method: 'momo' },
+  });
+  assert.equal(attempt1.body.data.status, 'pending');
+
+  const cancelledPay = await playerCall(`/payments/${attempt1.body.data.id}/cancel`, {
+    method: 'POST',
+  });
+  assert.equal(cancelledPay.body.data.status, 'failed');
+
+  const attempt2 = await playerCall(`/bookings/${bid}/payments`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'v004-pay-2' },
+    body: { method: 'cash' },
+  });
+  assert.equal(attempt2.body.data.status, 'pending');
+
+  const confirmedPay = await ownerCall(`/payments/${attempt2.body.data.id}/confirm`, {
+    method: 'POST',
+    body: { transactionRef: 'CASH-COUNTER-01' },
+  });
+  assert.equal(confirmedPay.body.data.status, 'succeeded');
+  assert.equal(confirmedPay.body.data.transactionRef, 'CASH-COUNTER-01');
+
+  const finalBooking = await playerCall(`/bookings/${bid}`);
+  assert.equal(finalBooking.body.data.paymentStatus, 'paid');
 });

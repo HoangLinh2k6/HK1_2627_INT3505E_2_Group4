@@ -23,6 +23,8 @@ export default function VenueDetail() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const date = bookingDate(params.get('date')),
+    from = params.get('from') || '',
+    to = params.get('to') || '',
     type = params.get('teamSize') || '',
     page = Number(params.get('page')) || 1;
   const venue = useResource((signal) => venueApi.get(id, signal), [id, user?.id]);
@@ -162,7 +164,11 @@ export default function VenueDetail() {
                     </div>
                     <Link
                       className="button primary"
-                      to={`/san/${pitch.id}?date=${date}`}
+                      to={`/san/${pitch.id}?${new URLSearchParams({
+                        date,
+                        ...(from ? { from } : {}),
+                        ...(to ? { to } : {}),
+                      })}`}
                       aria-label={`Chọn ${pitch.name} tại ${data.name}`}
                     >
                       Chọn sân & xem giờ trống <ArrowRight size={17} />

@@ -44,6 +44,7 @@ export default function BookingServicesSection({
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState('');
   const [photoRefreshKey, setPhotoRefreshKey] = useState(0);
+  const [deliveringOrder, setDeliveringOrder] = useState(null);
   const orderAttempt = useRef(null);
 
   const bs = services.data?.data;
@@ -246,21 +247,16 @@ export default function BookingServicesSection({
                           variant="primary"
                           loading={busy}
                           onClick={() =>
-                            runAction(
-                              () =>
-                                addonApi.deliverOrder(
-                                  booking.id,
-                                  ord.id,
-                                  ord.kind === 'RENTAL'
-                                    ? { assetIds: ord.rentals.map((r) => r.assetId) }
-                                    : {},
-                                ),
-                              `Đã bàn giao ${ord.itemName}.`,
-                            )
+                            ord.kind === 'RENTAL'
+                              ? setDeliveringOrder(ord)
+                              : runAction(
+                                  () => addonApi.deliverOrder(booking.id, ord.id, {}),
+                                  `Đã bàn giao ${ord.itemName}.`,
+                                )
                           }
                         >
                           <CheckCircle2 size={15} />
-                          {ord.kind === 'RENTAL' ? 'Bàn giao thiết bị' : 'Xác nhận đã giao'}
+                          {ord.kind === 'RENTAL' ? 'Đối chiếu & bàn giao thiết bị' : 'Xác nhận đã giao'}
                         </Button>
                       )}
                       {(mine || owner) && (
@@ -300,7 +296,106 @@ export default function BookingServicesSection({
           )}
         </>
       )}
+      {deliveringOrder && (
+        <DeliverRentalModal
+          bookingId={booking.id}
+          venueId={booking.venueId}
+          order={deliveringOrder}
+          onClose={() => setDeliveringOrder(null)}
+          onDelivered={() => {
+            const itemName = deliveringOrder.itemName;
+            setDeliveringOrder(null);
+            setNotice(`Đã đối chiếu mã và bàn giao ${itemName}.`);
+            services.reload();
+            venueCatalog.reload();
+            onBookingChanged?.();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function DeliverRentalModal({ bookingId, venueId, order, onClose, onDelivered }) {
+  const assets = useResource(
+    (signal) =>
+      venueId ? addonApi.listAssets(venueId, order.serviceId, signal) : Promise.resolve(null),
+    [venueId, order.serviceId],
+  );
+  const [selectedIds, setSelectedIds] = useState(() => order.rentals.map((r) => String(r.assetId)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  function toggleAsset(assetId) {
+    const id = String(assetId);
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await addonApi.deliverOrder(bookingId, order.id, { assetIds: selectedIds });
+      onDelivered();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const catalogAssets = assets.data?.data || [];
+  const allocatedSet = new Set(order.rentals.map((r) => String(r.assetId)));
+  const displayAssets = catalogAssets.length
+    ? catalogAssets
+    : order.rentals.map((r) => ({ id: r.assetId, code: r.assetCode, state: 'AVAILABLE' }));
+
+  return (
+    <Modal title={`Bàn giao thiết bị · ${order.itemName}`} onClose={onClose}>
+      <form className="form-stack" onSubmit={submit}>
+        <p className="muted">
+          Hệ thống đã giữ chỗ <strong>{order.quantity}</strong> thiết bị:{' '}
+          <strong>{order.rentals.map((r) => r.assetCode).join(', ')}</strong>. Xác nhận đúng mã
+          thiết bị thực tế bàn giao cho khách tại quầy:
+        </p>
+        {assets.loading ? (
+          <Loading />
+        ) : (
+          <div className="asset-list">
+            {displayAssets.map((a) => {
+              const checked = selectedIds.includes(String(a.id));
+              const isAllocated = allocatedSet.has(String(a.id));
+              return (
+                <label className="asset-row asset-check-row" key={a.id}>
+                  <div>
+                    <strong>
+                      {a.code} {isAllocated && <span className="tiny-badge">Đã giữ chỗ</span>}
+                    </strong>
+                    <small className="muted">Trạng thái kho: {a.state}</small>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={busy || (a.state !== 'AVAILABLE' && !isAllocated)}
+                    onChange={() => toggleAsset(a.id)}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        )}
+        <ErrorBox error={error} />
+        <div className="button-row">
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            Đóng
+          </Button>
+          <Button type="submit" loading={busy} disabled={selectedIds.length === 0}>
+            <CheckCircle2 size={16} /> Xác nhận bàn giao ({selectedIds.length}/{order.quantity})
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

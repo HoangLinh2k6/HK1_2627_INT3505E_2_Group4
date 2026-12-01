@@ -191,9 +191,9 @@ function LoginModal({ onClose, onSuccess, expired }) {
           {mode === 'register' ? 'Đăng ký' : 'Vào đội'}
         </Button>
       </form>
-      {(API_MODE === 'mock' || API_MODE === 'http') && (
+      {API_MODE === 'mock' && (
         <div className="demo-accounts">
-          <span>{API_MODE === 'mock' ? 'TÀI KHOẢN TRẢI NGHIỆM' : 'ĐĂNG NHẬP NHANH'}</span>
+          <span>TÀI KHOẢN TRẢI NGHIỆM</span>
           <div>
             {[
               ['player', 'Người đặt sân'],

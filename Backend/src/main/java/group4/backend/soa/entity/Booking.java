@@ -48,6 +48,12 @@ public class Booking {
 
     private LocalDateTime checkedOutAt;
 
+    @Column(length = 500)
+    private String note;
+
+    @Column(name = "cancel_reason", length = 300)
+    private String cancelReason;
+
     @JsonIgnore
     @Column(name = "request_key", length = 64, columnDefinition = "varchar(64) character set ascii collate ascii_bin")
     private String requestKey;

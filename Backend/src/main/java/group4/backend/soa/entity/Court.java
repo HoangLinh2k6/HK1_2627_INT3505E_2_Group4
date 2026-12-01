@@ -34,4 +34,13 @@ public class Court {
 
     @Enumerated(EnumType.STRING)
     private CourtStatus status;
+
+    @Column(name = "team_size")
+    private Integer teamSize;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "image_key", length = 64)
+    private String imageKey;
 }

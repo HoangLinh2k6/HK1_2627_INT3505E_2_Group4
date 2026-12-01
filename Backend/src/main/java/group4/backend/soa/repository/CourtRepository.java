@@ -23,9 +23,11 @@ public interface CourtRepository extends JpaRepository<Court, Long> {
               and c.status = group4.backend.soa.enums.CourtStatus.AVAILABLE
               and c.basePricePerHour > 0 and (:maxPrice is null or c.basePricePerHour <= :maxPrice)
               and (:sportTypeId is null or c.sportType.id = :sportTypeId)
+              and (:teamSize is null or c.teamSize = :teamSize)
               and (:keyword is null or lower(c.name) like :keyword escape '!' or
             """ + VenueRepository.VENUE_KEYWORD + ")")
-    List<Court> findSearchCourts(Collection<Long> venueIds, Long sportTypeId, BigDecimal maxPrice, String keyword);
+    List<Court> findSearchCourts(Collection<Long> venueIds, Long sportTypeId, Integer teamSize,
+                                 BigDecimal maxPrice, String keyword);
     @Override
     @EntityGraph(attributePaths = {"venue", "venue.owner", "sportType"})
     List<Court> findAll();

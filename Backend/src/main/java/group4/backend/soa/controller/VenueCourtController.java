@@ -45,6 +45,7 @@ public class VenueCourtController {
                     "sportType.id is required and must be a positive integer.",
                     court.getSportType() == null ? null : court.getSportType().getId()));
         }
+        CourtController.validateCourtMetadata(court.getTeamSize(), court.getDescription(), court.getImageKey(), errors);
         if (!errors.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_ERROR",
                     errors.size() == 1 ? errors.getFirst().message()
@@ -56,6 +57,12 @@ public class VenueCourtController {
                 .orElseThrow(() -> AccessRules.notFound("Sport type", sportTypeId)));
         court.setId(null);
         court.setName(court.getName().strip());
+        if (court.getDescription() != null) {
+            court.setDescription(court.getDescription().isBlank() ? null : court.getDescription().strip());
+        }
+        if (court.getImageKey() != null) {
+            court.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());
+        }
         court.setVenue(venue);
         if (court.getStatus() == null) {
             court.setStatus(CourtStatus.AVAILABLE);

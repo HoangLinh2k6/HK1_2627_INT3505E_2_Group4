@@ -50,6 +50,8 @@ function Detail({ id, user }) {
   const payments = useResource((signal) => paymentApi.list(id, signal), [id]);
   const [cancel, setCancel] = useState(false),
     [review, setReview] = useState(false),
+    [selectedPaymentId, setSelectedPaymentId] = useState(null),
+    [confirmingPayment, setConfirmingPayment] = useState(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(null),
     [success, setSuccess] = useState(''),
@@ -110,6 +112,20 @@ function Detail({ id, user }) {
   const checkedInAt = b.checkedInAt || serviceSummary?.checkedInAt || null;
   const checkedOutAt = b.checkedOutAt || serviceSummary?.checkedOutAt || null;
   const hasServiceOrders = Boolean(serviceSummary?.orders?.length);
+  const totalBill = serviceSummary?.total ?? b.totalPrice;
+  const paymentRows = payments.data?.data || [];
+  const paidSum = paymentRows
+    .filter((p) => p.status === 'succeeded')
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const hasPendingPayment = paymentRows.some((p) => p.status === 'pending');
+  const outstanding = Math.max(0, totalBill - paidSum);
+  let effectivePaymentStatus = b.paymentStatus;
+  if (payments.data) {
+    if (b.status === 'cancelled' && paidSum > 0) effectivePaymentStatus = 'refund_pending';
+    else if (hasPendingPayment) effectivePaymentStatus = 'pending';
+    else if (paidSum >= totalBill && totalBill > 0) effectivePaymentStatus = 'paid';
+    else effectivePaymentStatus = 'unpaid';
+  }
   const cancellable =
     ['pending', 'confirmed'].includes(b.status) &&
     !checkedInAt &&
@@ -158,7 +174,7 @@ function Detail({ id, user }) {
                 <div>
                   <dt>Trạng thái thanh toán</dt>
                   <dd>
-                    <Status value={b.paymentStatus} payment />
+                    <Status value={effectivePaymentStatus} payment />
                   </dd>
                 </div>
                 {checkedInAt && (
@@ -227,6 +243,15 @@ function Detail({ id, user }) {
                   </div>
                   <div>
                     <Status value={p.status} payment />
+                    <div>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setSelectedPaymentId(p.id)}
+                      >
+                        Chi tiết giao dịch
+                      </button>
+                    </div>
                     {p.status === 'pending' && /^https?:\/\//.test(p.checkoutUrl || '') && (
                       <a
                         className="button outline"
@@ -256,6 +281,39 @@ function Detail({ id, user }) {
                         </button>
                       </div>
                     )}
+                    {API_MODE !== 'mock' && p.status === 'pending' && (
+                      <div className="demo-payment-actions">
+                        {owner && (
+                          <Button
+                            variant="primary"
+                            loading={busy}
+                            onClick={() => setConfirmingPayment(p)}
+                          >
+                            Xác nhận đã thu tiền
+                          </Button>
+                        )}
+                        {(mine || owner) && (
+                          <button
+                            type="button"
+                            className="text-button danger-text"
+                            disabled={busy}
+                            onClick={() =>
+                              act(
+                                async () => {
+                                  await paymentApi.cancel(p.id);
+                                  paymentAttempt.current = null;
+                                },
+                                owner
+                                  ? 'Đã đánh dấu lượt thanh toán không thành công.'
+                                  : 'Đã hủy lượt thanh toán. Bạn có thể chọn phương thức khác.',
+                              )
+                            }
+                          >
+                            {owner ? 'Đánh dấu thất bại' : 'Hủy lượt / đổi phương thức'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))
@@ -265,9 +323,14 @@ function Detail({ id, user }) {
         <aside className="surface reservation-actions">
           <div className="total-row">
             <span>Tổng tiền</span>
-            <strong>{money(serviceSummary?.total ?? b.totalPrice)}</strong>
+            <strong>{money(totalBill)}</strong>
           </div>
-          <Status value={b.paymentStatus} payment />
+          {paidSum > 0 && outstanding > 0 && (
+            <small className="muted">
+              Đã thanh toán {money(paidSum)} · Còn cần trả {money(outstanding)}
+            </small>
+          )}
+          <Status value={effectivePaymentStatus} payment />
           {owner && b.status === 'pending' && (
             <Button
               loading={busy}
@@ -296,22 +359,25 @@ function Detail({ id, user }) {
               )}
             </>
           )}
-          {mine && b.status === 'confirmed' && b.paymentStatus === 'unpaid' && (
-            <div className="form-stack">
-              <Field label="Phương thức thanh toán">
-                <select value={method} onChange={(e) => setMethod(e.target.value)}>
-                  <option value="bank_transfer">Chuyển khoản</option>
-                  <option value="cash">Thanh toán tại sân</option>
-                  {API_MODE === 'http' && <option value="momo">Ví MoMo</option>}
-                  {API_MODE === 'http' && <option value="vnpay">VNPay</option>}
-                </select>
-              </Field>
-              <Button loading={busy} onClick={pay}>
-                <CreditCard size={17} />
-                Tạo lượt thanh toán
-              </Button>
-            </div>
-          )}
+          {mine &&
+            ['confirmed', 'completed'].includes(b.status) &&
+            !hasPendingPayment &&
+            outstanding > 0 && (
+              <div className="form-stack">
+                <Field label="Phương thức thanh toán">
+                  <select value={method} onChange={(e) => setMethod(e.target.value)}>
+                    <option value="bank_transfer">Chuyển khoản</option>
+                    <option value="cash">Thanh toán tại sân</option>
+                    {API_MODE === 'http' && <option value="momo">Ví MoMo</option>}
+                    {API_MODE === 'http' && <option value="vnpay">VNPay</option>}
+                  </select>
+                </Field>
+                <Button loading={busy} onClick={pay}>
+                  <CreditCard size={17} />
+                  Tạo lượt thanh toán ({money(outstanding)})
+                </Button>
+              </div>
+            )}
           {mine && b.status === 'pending' && (
             <p className="info-note">Thanh toán sẽ mở khi chủ sân xác nhận yêu cầu.</p>
           )}
@@ -365,7 +431,119 @@ function Detail({ id, user }) {
           }}
         />
       )}
+      {selectedPaymentId && (
+        <PaymentDetailModal
+          paymentId={selectedPaymentId}
+          onClose={() => setSelectedPaymentId(null)}
+        />
+      )}
+      {confirmingPayment && (
+        <ConfirmPaymentModal
+          payment={confirmingPayment}
+          onClose={() => setConfirmingPayment(null)}
+          onConfirmed={() => {
+            setConfirmingPayment(null);
+            paymentAttempt.current = null;
+            setSuccess('Đã xác nhận thu tiền thành công.');
+            setError(null);
+            reload();
+          }}
+        />
+      )}
     </>
+  );
+}
+function ConfirmPaymentModal({ payment, onClose, onConfirmed }) {
+  const [transactionRef, setTransactionRef] = useState(payment.transactionRef || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await paymentApi.confirm(payment.id, transactionRef.trim() || undefined);
+      onConfirmed();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={`Xác nhận đã thu tiền · #${payment.id}`} onClose={onClose}>
+      <form className="form-stack" onSubmit={submit}>
+        <p className="muted">
+          Phương thức: <strong>{PAYMENT_METHOD_LABELS[payment.method] || payment.method}</strong> ·
+          Số tiền: <strong>{money(payment.amount)}</strong>
+        </p>
+        <Field label="Mã tham chiếu / biên nhận (tùy chọn)">
+          <input
+            maxLength={100}
+            value={transactionRef}
+            onChange={(e) => setTransactionRef(e.target.value)}
+            placeholder="Để trống nếu muốn hệ thống tự sinh mã"
+          />
+        </Field>
+        <ErrorBox error={error} />
+        <div className="button-row">
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            Đóng
+          </Button>
+          <Button type="submit" loading={busy}>
+            Xác nhận đã thu {money(payment.amount)}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+function PaymentDetailModal({ paymentId, onClose }) {
+  const detail = useResource((signal) => paymentApi.get(paymentId, signal), [paymentId]);
+  const p = detail.data?.data;
+  return (
+    <Modal title={`Giao dịch thanh toán #${paymentId}`} onClose={onClose}>
+      {detail.loading ? (
+        <Loading />
+      ) : detail.error ? (
+        <ErrorBox error={detail.error} retry={detail.reload} />
+      ) : (
+        <dl className="detail-list">
+          <div>
+            <dt>Mã thanh toán</dt>
+            <dd>#{p.id}</dd>
+          </div>
+          <div>
+            <dt>Mã lịch đặt</dt>
+            <dd>#{p.bookingId}</dd>
+          </div>
+          <div>
+            <dt>Số tiền</dt>
+            <dd>{money(p.amount)}</dd>
+          </div>
+          <div>
+            <dt>Phương thức</dt>
+            <dd>{PAYMENT_METHOD_LABELS[p.method] || p.method}</dd>
+          </div>
+          <div>
+            <dt>Trạng thái</dt>
+            <dd>
+              <Status value={p.status} payment />
+            </dd>
+          </div>
+          <div>
+            <dt>Mã tham chiếu</dt>
+            <dd>{p.transactionRef || 'Chưa ghi nhận mã giao dịch'}</dd>
+          </div>
+          <div>
+            <dt>Thời điểm thanh toán</dt>
+            <dd>
+              {p.paidAt ? `${clockTime(p.paidAt)} · ${displayDate(p.paidAt)}` : 'Chưa hoàn tất'}
+            </dd>
+          </div>
+        </dl>
+      )}
+    </Modal>
   );
 }
 export function CancelModal({ booking, owner, onClose, onSaved }) {

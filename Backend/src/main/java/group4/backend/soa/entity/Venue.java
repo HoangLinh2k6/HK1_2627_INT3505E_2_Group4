@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalTime;
+import java.util.List;
 
 @Entity
 @Table(name = "venues")
@@ -43,4 +44,11 @@ public class Venue {
 
     @Enumerated(EnumType.STRING)
     private VenueStatus status;
+
+    @Convert(converter = StringListConverter.class)
+    @Column(length = 255)
+    private List<String> amenities;
+
+    @Column(name = "image_key", length = 64)
+    private String imageKey;
 }

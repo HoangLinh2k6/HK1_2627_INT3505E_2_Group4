@@ -63,6 +63,12 @@ public class VenueService {
         existingVenue.setOpenTime(venue.getOpenTime());
         existingVenue.setCloseTime(venue.getCloseTime());
         existingVenue.setStatus(venue.getStatus());
+        if (venue.getAmenities() != null) {
+            existingVenue.setAmenities(venue.getAmenities());
+        }
+        if (venue.getImageKey() != null) {
+            existingVenue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());
+        }
         return venueRepository.save(existingVenue);
     }
 

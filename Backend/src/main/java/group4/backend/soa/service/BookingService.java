@@ -175,6 +175,11 @@ public class BookingService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void cancelBooking(Long id) {
+        cancelBooking(id, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancelBooking(Long id, String reason) {
         Booking booking = lockBooking(id);
         if (booking.getCheckedInAt() != null) {
             throw conflict("BOOKING_ALREADY_CHECKED_IN",
@@ -185,6 +190,9 @@ public class BookingService {
             case PENDING:
             case CONFIRMED:
                 booking.setStatus(BookingStatus.CANCELLED);
+                if (reason != null && !reason.isBlank()) {
+                    booking.setCancelReason(reason.strip());
+                }
                 break;
             default:
                 throw ApiException.badRequest("INVALID_BOOKING_STATUS",

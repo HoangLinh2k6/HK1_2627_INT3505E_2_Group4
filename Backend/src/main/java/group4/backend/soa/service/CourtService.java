@@ -63,6 +63,11 @@ public class CourtService {
 
     @Transactional
     public Court updateCourt(Long id, Court court) {
+        return updateCourt(id, court, court.getTeamSize() != null);
+    }
+
+    @Transactional
+    public Court updateCourt(Long id, Court court, boolean updateTeamSize) {
         CourtSchedule.validateRate(court.getBasePricePerHour());
         Court existingCourt = courtRepository.lockById(id).orElseThrow(() -> AccessRules.notFound("Court", id));
         entities.refresh(existingCourt);
@@ -77,6 +82,15 @@ public class CourtService {
         }
         if (court.getBasePricePerHour() != null) {
             existingCourt.setBasePricePerHour(court.getBasePricePerHour());
+        }
+        if (updateTeamSize) {
+            existingCourt.setTeamSize(court.getTeamSize());
+        }
+        if (court.getDescription() != null) {
+            existingCourt.setDescription(court.getDescription().isBlank() ? null : court.getDescription().strip());
+        }
+        if (court.getImageKey() != null) {
+            existingCourt.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());
         }
         return existingCourt;
     }

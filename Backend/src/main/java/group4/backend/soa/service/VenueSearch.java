@@ -49,6 +49,9 @@ public class VenueSearch {
         if (filters.sportTypeId() != null && filters.sportTypeId() <= 0) {
             errors.add(FieldError.of("sportTypeId", "Positive", "sportTypeId must be a positive integer.", filters.sportTypeId()));
         }
+        if (filters.teamSize() != null && (filters.teamSize() <= 0 || filters.teamSize() > 50)) {
+            errors.add(FieldError.of("teamSize", "Range", "teamSize must be between 1 and 50.", filters.teamSize()));
+        }
         if (filters.maxPrice() != null && filters.maxPrice().signum() < 0) {
             errors.add(FieldError.of("maxPrice", "Min", "maxPrice must be greater than or equal to 0 VND.", filters.maxPrice()));
         }
@@ -64,7 +67,7 @@ public class VenueSearch {
         String district = normalized(filters.district());
         var order = Sort.by("id");
         var requestedPage = PageRequest.of(page, size, order);
-        if (time == null && filters.sportTypeId() == null && filters.maxPrice() == null) {
+        if (time == null && filters.sportTypeId() == null && filters.teamSize() == null && filters.maxPrice() == null) {
             return venues.searchCatalog(keyword, city, district, requestedPage);
         }
 
@@ -78,7 +81,8 @@ public class VenueSearch {
                 break;
             }
             var venueIds = candidates.stream().map(Venue::getId).toList();
-            var candidatesCourts = courts.findSearchCourts(venueIds, filters.sportTypeId(), filters.maxPrice(), keyword);
+            var candidatesCourts = courts.findSearchCourts(
+                    venueIds, filters.sportTypeId(), filters.teamSize(), filters.maxPrice(), keyword);
             var matches = matchingVenues(candidatesCourts, time, now, filters.maxPrice());
             for (var venue : candidates) {
                 if (matches.contains(venue.getId())) {
@@ -185,8 +189,8 @@ public class VenueSearch {
 
     private record SearchTime(LocalDateTime start, LocalDateTime end, boolean exact) {}
 
-    public record Filters(String q, String city, String district, Long sportTypeId, BigDecimal maxPrice,
-                          String start, String end,
+    public record Filters(String q, String city, String district, Long sportTypeId, Integer teamSize,
+                          BigDecimal maxPrice, String start, String end,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime from,
                           @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime to) {}

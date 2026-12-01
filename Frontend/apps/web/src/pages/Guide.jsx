@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Search, CalendarCheck2, Goal, ArrowUpRight } from 'lucide-react';
+import { API_MODE } from '../api/client';
 export default function Guide() {
   return (
     <div className="container page guide-page">
@@ -53,12 +54,36 @@ export default function Guide() {
           </p>
         </details>
         <details>
-          <summary>Đây có phải lịch đặt sân thực tế không?</summary>
+          <summary>Dịch vụ tại sân và thuê dụng cụ hoạt động thế nào?</summary>
           <p>
-            Đây là bản demo đồ án. Sân, hình ảnh, đánh giá và tài khoản là dữ liệu minh họa; việc
-            đặt sân không phát sinh giao dịch. Dữ liệu đặt sân được giữ trong bộ nhớ đến khi tải lại
-            trang. Thanh toán được mô phỏng, không chuyển tiền thật.
+            Bạn có thể đặt giữ trước đồ uống hoặc dụng cụ thuê ngay trong chi tiết lịch đặt. Khi tới
+            sân, chủ sân thực hiện check-in và đối chiếu mã thiết bị bàn giao; với đồ thuê, bạn tải
+            đủ 2 ảnh lúc nhận và 2 ảnh lúc trả (Toàn cảnh + Chi tiết) trước khi check-out hoàn tất.
           </p>
+        </details>
+        <details>
+          <summary>Hệ thống kết nối API Backend như thế nào?</summary>
+          {API_MODE === 'mock' ? (
+            <p>
+              Ứng dụng đang chạy ở chế độ dữ liệu mô phỏng trên trình duyệt. Đặt{' '}
+              <code>VITE_API_MODE=http</code> để kết nối trực tiếp tới Backend REST API{' '}
+              <code>/api/v1</code>.
+            </p>
+          ) : (
+            <p>
+              Ứng dụng đang kết nối trực tiếp tới Backend REST API tại <code>/api/v1</code> (xác
+              thực phiên bằng Bearer token và HttpOnly refresh cookie). Bạn có thể tra cứu đặc tả kỹ
+              thuật tại{' '}
+              <a href="/api/v1/swagger-ui.html" target="_blank" rel="noreferrer">
+                Swagger UI
+              </a>{' '}
+              hoặc tải{' '}
+              <a href="/api/v1/openapi.yaml" target="_blank" rel="noreferrer">
+                OpenAPI YAML
+              </a>
+              .
+            </p>
+          )}
         </details>
       </div>
       <Link className="button primary" to="/">

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { UserRound } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { RefreshCw, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { identityApi } from '../api/services';
 import { Button, Field, ErrorBox, EmptyState } from '../components/ui';
@@ -27,7 +27,45 @@ function ProfileForm({ user, onSaved }) {
     [phone, setPhone] = useState(user.phone),
     [error, setError] = useState(null),
     [busy, setBusy] = useState(false),
+    [syncing, setSyncing] = useState(false),
     [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSyncing(true);
+    identityApi
+      .me(controller.signal)
+      .then((res) => {
+        if (!res?.data) return;
+        setFullName(res.data.fullName);
+        setPhone(res.data.phone);
+        onSaved(res.data);
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError(err);
+      })
+      .finally(() => {
+        setSyncing(false);
+      });
+    return () => controller.abort();
+  }, [onSaved]);
+
+  async function refreshProfile() {
+    setSyncing(true);
+    setError(null);
+    try {
+      const res = await identityApi.me();
+      if (res?.data) {
+        setFullName(res.data.fullName);
+        setPhone(res.data.phone);
+        onSaved(res.data);
+      }
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSyncing(false);
+    }
+  }
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
@@ -53,7 +91,17 @@ function ProfileForm({ user, onSaved }) {
         </span>
       </aside>
       <form className="surface form-stack" onSubmit={submit}>
-        <h2>Thông tin cá nhân</h2>
+        <div className="section-heading">
+          <h2>Thông tin cá nhân</h2>
+          <button
+            type="button"
+            className="text-button"
+            disabled={syncing || busy}
+            onClick={refreshProfile}
+          >
+            <RefreshCw size={14} className={syncing ? 'spin' : ''} /> Đồng bộ hồ sơ
+          </button>
+        </div>
         <Field label="Họ và tên">
           <input
             required

@@ -27,7 +27,16 @@ export default function Explore() {
   const from = params.get('from') || '';
   const to = params.get('to') || '';
   const onlyAvailable = params.get('available') === '1';
+  const exactInterval = params.get('exact') === '1' && Boolean(from && to && to > from);
   const useAvailabilityFilter = Boolean(from || to || onlyAvailable);
+  const timeParams = exactInterval
+    ? {
+        start: `${date}T${from}:00+07:00`,
+        end: `${date}T${to}:00+07:00`,
+      }
+    : useAvailabilityFilter
+      ? { date, ...(from ? { from } : {}), ...(to ? { to } : {}) }
+      : {};
   const query = {
     keyword: params.get('keyword') || '',
     district: params.get('district') || '',
@@ -35,7 +44,7 @@ export default function Explore() {
     sportTypeId: params.get('sportTypeId') || '',
     teamSize: params.get('teamSize') || '',
     maxPrice: params.get('maxPrice') || '',
-    ...(useAvailabilityFilter ? { date, ...(from ? { from } : {}), ...(to ? { to } : {}) } : {}),
+    ...timeParams,
     sort: params.get('sort') || '-rating,minPrice',
     page: params.get('page') || '1',
     limit: 6,
@@ -182,6 +191,25 @@ export default function Explore() {
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              className={onlyAvailable ? 'chip selected' : 'chip'}
+              aria-pressed={onlyAvailable}
+              onClick={() => update({ available: onlyAvailable ? '' : '1' })}
+            >
+              Còn giờ trống
+            </button>
+            {from && to && to > from && (
+              <button
+                type="button"
+                className={exactInterval ? 'chip selected' : 'chip'}
+                aria-pressed={exactInterval}
+                onClick={() => update({ exact: exactInterval ? '' : '1' })}
+                title="Bật để chỉ hiện cơ sở có sân trống liên tục trọn khoảng từ giờ đến giờ đã chọn"
+              >
+                Trống trọn {from}–{to}
+              </button>
+            )}
           </div>
 
           <div className="filter-controls">
@@ -295,6 +323,8 @@ export default function Explore() {
                   key={venue.id}
                   venue={venue}
                   date={date}
+                  from={from}
+                  to={to}
                   teamSize={query.teamSize}
                   sportTypeId={query.sportTypeId}
                 />
@@ -339,8 +369,14 @@ export default function Explore() {
   );
 }
 
-function VenueCard({ venue: pitch, date, teamSize, sportTypeId }) {
-  const href = `/co-so/${pitch.id}?${new URLSearchParams({ date, ...(teamSize ? { teamSize } : {}), ...(sportTypeId ? { sportTypeId } : {}) })}`;
+function VenueCard({ venue: pitch, date, from, to, teamSize, sportTypeId }) {
+  const href = `/co-so/${pitch.id}?${new URLSearchParams({
+    date,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(teamSize ? { teamSize } : {}),
+    ...(sportTypeId ? { sportTypeId } : {}),
+  })}`;
   return (
     <article className="pitch-card">
       <Link className="card-image" to={href} tabIndex={-1} aria-hidden="true">

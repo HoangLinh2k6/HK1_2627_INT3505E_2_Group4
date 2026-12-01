@@ -48,12 +48,26 @@ export function Modal({ title, onClose, children, wide = false }) {
   );
 }
 export function ErrorBox({ error, retry }) {
+  const fieldErrors = Array.isArray(error?.problem?.errors) ? error.problem.errors : [];
+  const code = error?.problem?.code;
   return error ? (
     <div className="error-box" role="alert">
       <AlertCircle size={20} />
       <div>
-        <strong>Chưa thể hoàn tất</strong>
+        <strong>
+          Chưa thể hoàn tất{code ? <small className="error-code"> ({code})</small> : null}
+        </strong>
         <p>{error.message || error}</p>
+        {fieldErrors.length > 0 && (
+          <ul className="error-field-list">
+            {fieldErrors.map((fe, idx) => (
+              <li key={`${fe.field || 'err'}-${idx}`}>
+                {fe.field ? <strong>{fe.field}: </strong> : null}
+                {fe.message}
+              </li>
+            ))}
+          </ul>
+        )}
         {error.problem?.requestId && <small>Mã yêu cầu: {error.problem.requestId}</small>}
         {retry && (
           <button onClick={retry} className="text-button">

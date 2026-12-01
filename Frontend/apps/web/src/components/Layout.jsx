@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import { ArrowUpRight, MapPin, Menu, X, LogOut } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { API_MODE } from '../api/client';
 import { Button } from './ui';
 export default function Layout() {
   const { user, openLogin, logout } = useAuth();
@@ -73,9 +74,23 @@ export default function Layout() {
       <footer className="site-footer">
         <div className="container footer-bottom">
           <span>© 2026 Kèo Sân</span>
-          <span className="demo-label">
-            <i /> Dữ liệu mẫu minh họa
-          </span>
+          {API_MODE === 'mock' ? (
+            <span className="demo-label">
+              <i /> Dữ liệu mẫu minh họa
+            </span>
+          ) : (
+            <div className="footer-links">
+              <span className="demo-label">
+                <i /> API trực tiếp (/api/v1)
+              </span>
+              <a href="/api/v1/swagger-ui.html" target="_blank" rel="noreferrer">
+                Swagger UI
+              </a>
+              <a href="/api/v1/openapi.yaml" target="_blank" rel="noreferrer">
+                OpenAPI YAML
+              </a>
+            </div>
+          )}
         </div>
       </footer>
     </>
