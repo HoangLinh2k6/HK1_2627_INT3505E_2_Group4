@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "Kèo Sân — Courts frontend handoff",
+    "title": "Đặt Sân — Courts frontend handoff",
     "version": "2.0.0-draft",
     "description": "Frontend contract for the agreed venues/courts/bookings model. No production backend or MongoDB implementation. All 37 frontend operations are simulated by the browser mock for UI development; see docs/MOCK_SCOPE.md for behavior and limitations. Payment callback is reserved for a future backend/provider integration and is not mocked."
   },

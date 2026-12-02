@@ -14,10 +14,10 @@ export default function Layout() {
       </a>
       <header className="site-header">
         <div className="container header-inner">
-          <Link to="/" className="brand" aria-label="Kèo Sân - trang chủ">
+          <Link to="/" className="brand" aria-label="Đặt Sân - trang chủ">
             <img src="/favicon.svg" alt="" />
             <span>
-              kèo<span className="brand-light">sân</span>
+              đặt<span className="brand-light">sân</span>
               <span className="brand-dot">.</span>
             </span>
           </Link>
@@ -73,7 +73,7 @@ export default function Layout() {
       </main>
       <footer className="site-footer">
         <div className="container footer-bottom">
-          <span>© 2026 Kèo Sân</span>
+          <span>© 2026 Đặt Sân</span>
           {API_MODE === 'mock' ? (
             <span className="demo-label">
               <i /> Dữ liệu mẫu minh họa

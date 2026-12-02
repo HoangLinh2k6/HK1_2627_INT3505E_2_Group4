@@ -1,4 +1,4 @@
-# Kèo Sân — Frontend đặt sân online
+# Đặt Sân — Frontend đặt sân online
 
 Frontend **JavaScript / React / Vite** cho đồ án Kiến trúc hướng dịch vụ. Đã chuyển sang mô hình `users → venues → courts → bookings`, cùng `sport_types`, `payments`, `reviews` theo thiết kế nhóm đề xuất. **Backend và MongoDB để triển khai sau.**
 

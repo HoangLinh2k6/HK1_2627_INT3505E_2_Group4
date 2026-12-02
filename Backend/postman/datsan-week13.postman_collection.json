@@ -1,0 +1,716 @@
+{
+  "info": {
+    "_postman_id": "b1f9e6c0-4a12-4d38-9c1f-202612010002",
+    "name": "Đặt Sân — Week 13 API Verification",
+    "description": "Postman Collection kiểm thử E2E (Happy Path) và Negative Cases cho Đặt Sân Backend (/api/v1).\n\nHướng dẫn chạy liên hoàn (Collection Runner):\n1. Import cả collection này và environment `datsan-local.postman_environment.json`.\n2. Điền đúng `customerEmail`/`customerPassword` (CUSTOMER) và `ownerEmail`/`ownerPassword` (OWNER sở hữu cơ sở đang hoạt động có sân đã cấu hình giá).\n3. Chạy toàn bộ Collection theo đúng thứ tự: các biến `accessToken`, `venueId`, `courtId`, `bookingDate`, `startTime`, `endTime`, `bookingId`, `paymentId` sẽ tự động được lưu giữa các request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Happy Path (E2E)",
+      "description": "Luồng E2E hoàn chỉnh: Login Customer → Tìm cơ sở & sân → Xem lịch trống & báo giá → Tạo booking (Idempotency-Key) → Login Owner → Xác nhận booking → Customer tạo thanh toán → Owner xác nhận thu tiền.\n\nLưu ý: Theo BookingPaymentController của Backend, booking phải ở trạng thái CONFIRMED (hoặc COMPLETED) mới được tạo payment, nên bước Owner confirm booking chạy trước bước Customer create payment.",
+      "item": [
+        {
+          "name": "1.1 Login Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns accessToken and CUSTOMER role', function () {",
+                  "  pm.expect(body.data).to.be.an('object');",
+                  "  pm.expect(body.data.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.data.tokenType).to.eql('Bearer');",
+                  "  pm.expect(body.data.user.role).to.eql('CUSTOMER');",
+                  "});",
+                  "pm.environment.set('accessToken', body.data.accessToken);",
+                  "pm.environment.set('customerAccessToken', body.data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "1.2 Search Venues (GET /venues)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Has at least one ACTIVE venue', function () {",
+                  "  pm.expect(body.content).to.be.an('array').and.not.empty;",
+                  "});",
+                  "if (body.content && body.content.length > 0) {",
+                  "  pm.environment.set('venueId', String(body.content[0].id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/venues?page=0&size=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["venues"],
+              "query": [
+                { "key": "page", "value": "0" },
+                { "key": "size", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.3 List Courts of Venue (GET /venues/:venueId/courts)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const courts = pm.response.json();",
+                  "pm.test('Venue has at least one bookable court', function () {",
+                  "  pm.expect(courts).to.be.an('array').and.not.empty;",
+                  "});",
+                  "const bookable = courts.find(c => c.status === 'AVAILABLE' && c.basePricePerHour != null) || courts[0];",
+                  "if (bookable) {",
+                  "  pm.environment.set('courtId', String(bookable.id));",
+                  "}",
+                  "// Default bookingDate to tomorrow in Asia/Ho_Chi_Minh (UTC+7)",
+                  "const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000 + 7 * 60 * 60 * 1000);",
+                  "const dateStr = tomorrow.toISOString().slice(0, 10);",
+                  "pm.environment.set('bookingDate', dateStr);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/venues/{{venueId}}/courts",
+              "host": ["{{baseUrl}}"],
+              "path": ["venues", "{{venueId}}", "courts"]
+            }
+          }
+        },
+        {
+          "name": "1.4 Get Court Availability (GET /courts/:courtId/availability)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Availability contains slots', function () {",
+                  "  pm.expect(body.slots).to.be.an('array').and.not.empty;",
+                  "  pm.expect(body.slotMinutes).to.eql(30);",
+                  "});",
+                  "// Pick two consecutive available 30-min slots (1 hour), or fallback to one available slot",
+                  "let chosenStart = null;",
+                  "let chosenEnd = null;",
+                  "for (let i = 0; i < body.slots.length - 1; i++) {",
+                  "  if (body.slots[i].available && body.slots[i + 1].available && body.slots[i].endTime === body.slots[i + 1].startTime) {",
+                  "    chosenStart = body.slots[i].startTime;",
+                  "    chosenEnd = body.slots[i + 1].endTime;",
+                  "    break;",
+                  "  }",
+                  "}",
+                  "if (!chosenStart) {",
+                  "  const first = body.slots.find(s => s.available);",
+                  "  if (first) { chosenStart = first.startTime; chosenEnd = first.endTime; }",
+                  "}",
+                  "pm.test('Found an available time slot', function () {",
+                  "  pm.expect(chosenStart).to.be.a('string');",
+                  "  pm.expect(chosenEnd).to.be.a('string');",
+                  "});",
+                  "if (chosenStart && chosenEnd) {",
+                  "  pm.environment.set('startTime', chosenStart);",
+                  "  pm.environment.set('endTime', chosenEnd);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/courts/{{courtId}}/availability?date={{bookingDate}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["courts", "{{courtId}}", "availability"],
+              "query": [
+                { "key": "date", "value": "{{bookingDate}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.5 Get Court Quote (GET /courts/:courtId/quote)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Quote is available with positive VND totalPrice', function () {",
+                  "  pm.expect(body.currency).to.eql('VND');",
+                  "  pm.expect(body.available).to.eql(true);",
+                  "  pm.expect(body.totalPrice).to.be.a('number').and.above(0);",
+                  "  pm.expect(body.lines).to.be.an('array').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/courts/{{courtId}}/quote?start={{startTime}}&end={{endTime}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["courts", "{{courtId}}", "quote"],
+              "query": [
+                { "key": "start", "value": "{{startTime}}" },
+                { "key": "end", "value": "{{endTime}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.6 Create Booking (POST /bookings with Idempotency-Key)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('bookingIdempotencyKey', 'bk-' + Date.now() + '-' + Math.floor(Math.random() * 10000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Booking created with PENDING status', function () {",
+                  "  pm.expect(body.id).to.be.a('number');",
+                  "  pm.expect(body.status).to.eql('PENDING');",
+                  "  pm.expect(body.totalPrice).to.be.a('number').and.above(0);",
+                  "});",
+                  "pm.environment.set('bookingId', String(body.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{bookingIdempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"court\": {\n    \"id\": {{courtId}}\n  },\n  \"startTime\": \"{{startTime}}\",\n  \"endTime\": \"{{endTime}}\",\n  \"note\": \"Đặt sân qua Postman E2E\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        },
+        {
+          "name": "1.7 Login Owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Returns accessToken and OWNER role', function () {",
+                  "  pm.expect(body.data.accessToken).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.data.user.role).to.eql('OWNER');",
+                  "});",
+                  "pm.environment.set('accessToken', body.data.accessToken);",
+                  "pm.environment.set('ownerAccessToken', body.data.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "1.8 Owner Confirm Booking (POST /bookings/:bookingId/confirm)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{ownerAccessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{bookingId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{bookingId}}", "confirm"]
+            }
+          }
+        },
+        {
+          "name": "1.9 Customer Create Payment (POST /bookings/:bookingId/payments)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('paymentIdempotencyKey', 'pay-' + Date.now() + '-' + Math.floor(Math.random() * 10000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Payment created with PENDING status', function () {",
+                  "  pm.expect(body.id).to.be.a('number');",
+                  "  pm.expect(body.status).to.eql('PENDING');",
+                  "  pm.expect(body.method).to.eql('BANK_TRANSFER');",
+                  "  pm.expect(body.amount).to.be.a('number').and.above(0);",
+                  "});",
+                  "pm.environment.set('paymentId', String(body.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{paymentIdempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"BANK_TRANSFER\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{bookingId}}/payments",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{bookingId}}", "payments"]
+            }
+          }
+        },
+        {
+          "name": "1.10 Owner Confirm Payment (POST /payments/:paymentId/confirm)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test('Payment confirmed with SUCCEEDED status', function () {",
+                  "  pm.expect(body.id).to.eql(Number(pm.environment.get('paymentId')));",
+                  "  pm.expect(body.status).to.eql('SUCCEEDED');",
+                  "  pm.expect(body.paidAt).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{ownerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"transactionRef\": \"TXN-DATSAN-E2E-001\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/payments/{{paymentId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["payments", "{{paymentId}}", "confirm"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Negative Cases",
+      "description": "Kiểm tra các trường hợp lỗi bảo mật, phân quyền, validation (RFC 9457 application/problem+json) và xung đột lịch đặt.",
+      "item": [
+        {
+          "name": "2.1 [401] GET /users/me without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns RFC 9457 Problem Details', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(401);",
+                  "  pm.expect(err.code).to.eql('AUTHENTICATION_REQUIRED');",
+                  "  pm.expect(err).to.include.all.keys('type', 'title', 'status', 'detail', 'instance', 'code', 'timestamp');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "me"]
+            }
+          }
+        },
+        {
+          "name": "2.2 [401] POST /bookings without token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Returns RFC 9457 Problem Details', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(401);",
+                  "  pm.expect(err.code).to.eql('AUTHENTICATION_REQUIRED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"court\": { \"id\": 1 },\n  \"startTime\": \"2030-01-02T17:00:00+07:00\",\n  \"endTime\": \"2030-01-02T18:00:00+07:00\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        },
+        {
+          "name": "2.3 [403] CUSTOMER calls POST /venues",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403 Forbidden', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Returns RFC 9457 ACCESS_DENIED', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(403);",
+                  "  pm.expect(err.code).to.eql('ACCESS_DENIED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sân thử quyền trái phép\",\n  \"city\": \"Hà Nội\",\n  \"district\": \"Cầu Giấy\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/venues",
+              "host": ["{{baseUrl}}"],
+              "path": ["venues"]
+            }
+          }
+        },
+        {
+          "name": "2.4 [404] CUSTOMER views inaccessible or non-existent booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404 Not Found', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test('Returns RFC 9457 RESOURCE_NOT_FOUND', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(404);",
+                  "  pm.expect(err.code).to.eql('RESOURCE_NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{otherBookingId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{otherBookingId}}"]
+            }
+          }
+        },
+        {
+          "name": "2.5 [400] POST /bookings missing required fields (RFC 9457)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Returns RFC 9457 VALIDATION_ERROR with field errors', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(400);",
+                  "  pm.expect(err.code).to.eql('VALIDATION_ERROR');",
+                  "  pm.expect(err.errors).to.be.an('array').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTime\": \"{{startTime}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        },
+        {
+          "name": "2.6 [400] POST /bookings invalid time range (endTime <= startTime)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test('Returns RFC 9457 Problem Details', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(400);",
+                  "  pm.expect(err).to.include.all.keys('type', 'title', 'status', 'detail', 'instance', 'code', 'timestamp');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"court\": {\n    \"id\": {{courtId}}\n  },\n  \"startTime\": \"{{endTime}}\",\n  \"endTime\": \"{{startTime}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        },
+        {
+          "name": "2.7 [409] POST /bookings overlapping slot conflict",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Must use a brand-new Idempotency-Key so the backend treats it as a new conflicting booking",
+                  "pm.environment.set('conflictIdempotencyKey', 'bk-conflict-' + Date.now() + '-' + Math.floor(Math.random() * 10000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409 Conflict', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "});",
+                  "pm.test('Returns RFC 9457 Problem Details for overlapping slot', function () {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const err = pm.response.json();",
+                  "  pm.expect(err.status).to.eql(409);",
+                  "  pm.expect(err).to.include.all.keys('type', 'title', 'status', 'detail', 'instance', 'code', 'timestamp');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{customerAccessToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{conflictIdempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"court\": {\n    \"id\": {{courtId}}\n  },\n  \"startTime\": \"{{startTime}}\",\n  \"endTime\": \"{{endTime}}\",\n  \"note\": \"Kiểm tra xung đột khung giờ\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -477,6 +477,13 @@ paths:
             type: integer
             format: int64
             minimum: 1
+        - name: teamSize
+          in: query
+          description: Số người mỗi đội (1–50), lọc theo cấu hình sân.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
         - name: maxPrice
           in: query
           description: Maximum hourly rate in VND. Includes peak pricing when a time filter is present.
@@ -1491,6 +1498,14 @@ paths:
           required: true
           schema: *a2
           example: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingCancelInput"
+            example:
+              reason: Thay đổi lịch trình
       responses:
         "200":
           description: Thành công
@@ -1537,6 +1552,14 @@ paths:
           required: true
           schema: *a2
           example: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingCancelInput"
+            example:
+              reason: Thay đổi lịch trình
       responses:
         "200":
           description: Thành công
@@ -1615,14 +1638,23 @@ paths:
       tags:
         - Payments
       summary: CUSTOMER tạo bản ghi thanh toán
-      description: Chỉ booking CONFIRMED của CUSTOMER đang đăng nhập. amount lấy từ totalPrice của booking. Các
-        phương thức được nhận không đồng nghĩa đã tích hợp giao dịch với nhà cung cấp.
+      description: Áp dụng cho booking CONFIRMED hoặc COMPLETED của CUSTOMER đang đăng nhập. Số tiền được tính từ
+        số dư còn lại (courtTotal + deliveredServicesTotal - paidAmount). Hỗ trợ Idempotency-Key để phát lại an toàn.
+        Các phương thức được nhận không đồng nghĩa đã tích hợp giao dịch với nhà cung cấp.
       parameters:
         - name: bookingId
           in: path
           required: true
           schema: *a2
           example: 1
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9._:-]{1,64}$
+          example: payment-demo-001
+          description: Tùy chọn. Cùng booking và key sẽ trả lại bản ghi thanh toán đã tạo trước đó.
       requestBody:
         required: true
         content:
@@ -1730,6 +1762,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Payment"
+        "400":
+          description: Request, định dạng hoặc tham số không hợp lệ (VD transactionRef vượt quá 100 ký tự).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Thiếu phiên xác thực hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Chỉ OWNER của cơ sở thuộc lịch đặt được xác nhận thu tiền.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy bản ghi thanh toán hoặc ngoài phạm vi quản lý.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Bản ghi thanh toán đã bị hủy/thất bại hoặc trạng thái lịch đặt không hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    patch:
+      operationId: confirmPaymentPatch
+      tags:
+        - Payments
+      summary: Chủ sân xác nhận đã thu tiền cho bản ghi thanh toán đang chờ (PATCH)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: *a2
+          example: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentConfirmInput"
+      responses:
+        "200":
+          description: Đã xác nhận thu tiền (hoặc trả lại kết quả hiện có nếu đã xác nhận trước đó)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          description: Request, định dạng hoặc tham số không hợp lệ (VD transactionRef vượt quá 100 ký tự).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           description: Thiếu phiên xác thực hợp lệ.
           content:
@@ -1760,6 +1852,48 @@ paths:
       tags:
         - Payments
       summary: Hủy lượt thanh toán đang chờ (để đổi phương thức hoặc ghi nhận thất bại)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: *a2
+          example: 1
+      responses:
+        "200":
+          description: Đã chuyển trạng thái thanh toán sang FAILED
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "401":
+          description: Thiếu phiên xác thực hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Không có quyền thao tác.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy bản ghi thanh toán hoặc ngoài phạm vi truy cập.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Bản ghi thanh toán đã thành công không thể hủy.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    patch:
+      operationId: cancelPaymentPatch
+      tags:
+        - Payments
+      summary: Hủy lượt thanh toán đang chờ (PATCH)
       parameters:
         - name: id
           in: path
@@ -3439,6 +3573,8 @@ components:
           type:
             - integer
             - "null"
+          minimum: 1
+          maximum: 50
         description: *a5
         imageKey: *a5
       description: venue lấy từ path. Mặc định AVAILABLE. Bỏ giá khi tạo sẽ khiến sân chưa có slot đặt được.
@@ -3459,6 +3595,8 @@ components:
           type:
             - integer
             - "null"
+          minimum: 1
+          maximum: 50
         description: *a5
         imageKey: *a5
       description: PUT hiện chỉ thay các trường khác null (riêng teamSize có thể gửi null để xóa cấu hình đội). Venue của sân giữ theo
@@ -3476,7 +3614,20 @@ components:
           $ref: "#/components/schemas/BookingTime"
         endTime:
           $ref: "#/components/schemas/BookingTime"
-        note: *a5
+        note:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+    BookingCancelInput:
+      type: object
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          maxLength: 300
+          description: Lý do hủy lịch đặt (tùy chọn, tối đa 300 ký tự).
     Booking:
       type: object
       properties:
@@ -3518,7 +3669,11 @@ components:
     PaymentConfirmInput:
       type: object
       properties:
-        transactionRef: *a5
+        transactionRef:
+          type:
+            - string
+            - "null"
+          maxLength: 100
     PaymentStatus:
       type: string
       enum:
