@@ -4,6 +4,7 @@ import group4.backend.soa.auth.AccessRules;
 import group4.backend.soa.controller.ReviewController.View;
 import group4.backend.soa.enums.BookingStatus;
 import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
 import group4.backend.soa.service.BookingService;
 import group4.backend.soa.service.ReviewService;
 import group4.backend.soa.service.VenueService;
@@ -36,8 +37,8 @@ public class VenueReviewController {
     public ResponseEntity<Page<View>> getReviewsByVenueId(
             @PathVariable Long venueId,
             @PageableDefault(
-                page = AccessRules.DEFAULT_PAGE,
-                size = AccessRules.DEFAULT_PAGE_SIZE
+                page = Validators.DEFAULT_PAGE,
+                size = Validators.DEFAULT_PAGE_SIZE
             ) Pageable pageable) {
         access.requireVisible(venueService.getVenueById(venueId));
         return ResponseEntity.ok(reviewService.getReviewsByVenueId(venueId, pageable).map(View::from));

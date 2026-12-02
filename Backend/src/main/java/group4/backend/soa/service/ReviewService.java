@@ -3,6 +3,7 @@ package group4.backend.soa.service;
 import group4.backend.soa.auth.AccessRules;
 import group4.backend.soa.entity.Review;
 import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.error.Validators;
 import group4.backend.soa.repository.ReviewRepository;
 import group4.backend.soa.repository.VenueRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ public class ReviewService {
     private final VenueRepository venueRepository;
 
     public Page<Review> getReviewsByVenueId(Long venueId, Pageable pageable) {
-        AccessRules.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
+        Validators.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
         if (!venueRepository.existsById(venueId)) {
             throw AccessRules.notFound("Venue", venueId);
         }

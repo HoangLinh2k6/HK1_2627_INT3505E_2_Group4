@@ -7,9 +7,6 @@ import group4.backend.soa.enums.CourtStatus;
 import group4.backend.soa.enums.Role;
 import group4.backend.soa.enums.VenueStatus;
 import group4.backend.soa.error.ApiException;
-import group4.backend.soa.error.ApiErrorResponse.FieldError;
-
-import java.util.ArrayList;
 
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -17,9 +14,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 public class AccessRules {
-    public static final int DEFAULT_PAGE = 0;
-    public static final int DEFAULT_PAGE_SIZE = 20;
-    public static final int MAX_PAGE_SIZE = 100;
 
     public Long userId() {
         AuthPrincipal principal = principal();
@@ -96,21 +90,5 @@ public class AccessRules {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         return authentication != null && authentication.getPrincipal() instanceof AuthPrincipal principal
                 ? principal : null;
-    }
-
-    public static void validatePagination(int page, int size) {
-        var errors = new ArrayList<FieldError>();
-        if (page < 0) {
-            errors.add(FieldError.of("page", "Min", "page must be greater than or equal to 0.", page));
-        }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            errors.add(FieldError.of("size", "Range", "size must be between 1 and " + MAX_PAGE_SIZE + ".", size));
-        }
-        if (!errors.isEmpty()) {
-            throw ApiException.badRequest("INVALID_PAGINATION",
-                    errors.size() == 1 ? errors.getFirst().message()
-                            : "Invalid pagination parameters: page must be >= 0 and size must be between 1 and " + MAX_PAGE_SIZE + ".",
-                    errors);
-        }
     }
 }

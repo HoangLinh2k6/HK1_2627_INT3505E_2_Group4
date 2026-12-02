@@ -4,6 +4,7 @@ import group4.backend.soa.auth.AccessRules;
 import group4.backend.soa.service.VenueService;
 import group4.backend.soa.entity.Booking;
 import group4.backend.soa.service.BookingService;
+import group4.backend.soa.error.Validators;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,8 +24,8 @@ public class VenueBookingController {
     public ResponseEntity<Page<Booking>> getVenueBookings(
             @PathVariable Long venueId,
             @PageableDefault(
-                page = AccessRules.DEFAULT_PAGE,
-                size = AccessRules.DEFAULT_PAGE_SIZE
+                page = Validators.DEFAULT_PAGE,
+                size = Validators.DEFAULT_PAGE_SIZE
             ) Pageable pageable) {
         access.requireOwner(venueService.getVenueById(venueId));
         return ResponseEntity.ok(bookingService.getBookingsByVenueId(venueId, pageable));

@@ -5,6 +5,7 @@ import group4.backend.soa.entity.Booking;
 import group4.backend.soa.enums.BookingStatus;
 import group4.backend.soa.error.ApiErrorResponse.FieldError;
 import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
 import group4.backend.soa.repository.BookingRepository;
 import group4.backend.soa.repository.CourtRepository;
 import group4.backend.soa.repository.UserRepository;
@@ -13,7 +14,6 @@ import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.parameters.P;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +30,7 @@ public class BookingService {
     private final EntityManager entities;
 
     public Page<Booking> getBookingsByUserId(Long id, Pageable pageable) {
-        AccessRules.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
+        Validators.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
         Page<Booking> bookings = bookingRepository.findByUserId(id, pageable);
         if (bookings.isEmpty()) {
             throw ApiException.notFound("BOOKINGS_NOT_FOUND",
@@ -40,7 +40,7 @@ public class BookingService {
     }
 
     public Page<Booking> getBookingsByVenueId(Long id, Pageable pageable) {
-        AccessRules.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
+        Validators.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
         Page<Booking> bookings = bookingRepository.findByCourtVenueId(id, pageable);
         if (bookings.isEmpty()) {
             throw ApiException.notFound("BOOKINGS_NOT_FOUND",
