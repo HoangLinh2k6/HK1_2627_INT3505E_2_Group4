@@ -6,6 +6,8 @@ import group4.backend.soa.entity.Booking;
 import group4.backend.soa.service.BookingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,9 +22,11 @@ public class VenueBookingController {
     @GetMapping
     public ResponseEntity<Page<Booking>> getVenueBookings(
             @PathVariable Long venueId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @PageableDefault(
+                page = AccessRules.DEFAULT_PAGE,
+                size = AccessRules.DEFAULT_PAGE_SIZE
+            ) Pageable pageable) {
         access.requireOwner(venueService.getVenueById(venueId));
-        return ResponseEntity.ok(bookingService.getBookingsByVenueId(venueId, page, size));
+        return ResponseEntity.ok(bookingService.getBookingsByVenueId(venueId, pageable));
     }
 }

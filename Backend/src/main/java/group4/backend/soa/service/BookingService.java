@@ -10,11 +10,10 @@ import group4.backend.soa.repository.CourtRepository;
 import group4.backend.soa.repository.UserRepository;
 import group4.backend.soa.repository.VenueRepository;
 import jakarta.persistence.EntityManager;
-import java.util.ArrayList;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.parameters.P;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,24 +29,22 @@ public class BookingService {
     private final CourtSchedule schedule;
     private final EntityManager entities;
 
-    public Page<Booking> getBookingsByUserId(Long id, int page, int size) {
-        validatePagination(page, size);
-        Pageable pageable = PageRequest.of(page, size);
+    public Page<Booking> getBookingsByUserId(Long id, Pageable pageable) {
+        AccessRules.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
         Page<Booking> bookings = bookingRepository.findByUserId(id, pageable);
         if (bookings.isEmpty()) {
             throw ApiException.notFound("BOOKINGS_NOT_FOUND",
-                    "No bookings found for the current user on page " + page + ".");
+                    "No bookings found for the current user on page " + pageable.getPageNumber() + ".");
         }
         return bookings;
     }
 
-    public Page<Booking> getBookingsByVenueId(Long id, int page, int size) {
-        validatePagination(page, size);
-        Pageable pageable = PageRequest.of(page, size);
+    public Page<Booking> getBookingsByVenueId(Long id, Pageable pageable) {
+        AccessRules.validatePagination(pageable.getPageNumber(), pageable.getPageSize());
         Page<Booking> bookings = bookingRepository.findByCourtVenueId(id, pageable);
         if (bookings.isEmpty()) {
             throw ApiException.notFound("BOOKINGS_NOT_FOUND",
-                    "No bookings found for venue #" + id + " on page " + page + ".");
+                    "No bookings found for venue #" + id + " on page " + pageable.getPageNumber() + ".");
         }
         return bookings;
     }
@@ -206,22 +203,6 @@ public class BookingService {
         // The controller can have loaded this entity before the transaction for access checks.
         entities.refresh(booking);
         return booking;
-    }
-
-    private static void validatePagination(int page, int size) {
-        var errors = new ArrayList<FieldError>();
-        if (page < 0) {
-            errors.add(FieldError.of("page", "Min", "page must be greater than or equal to 0.", page));
-        }
-        if (size < 1 || size > 100) {
-            errors.add(FieldError.of("size", "Range", "size must be between 1 and 100.", size));
-        }
-        if (!errors.isEmpty()) {
-            throw ApiException.badRequest("INVALID_PAGINATION",
-                    errors.size() == 1 ? errors.getFirst().message()
-                            : "Invalid pagination parameters: page must be >= 0 and size must be between 1 and 100.",
-                    errors);
-        }
     }
 
     private static ResponseStatusException conflict(String code, String detail) {

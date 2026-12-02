@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 
 @RestController
 @RequestMapping("/venues/{venueId}/reviews")
@@ -33,10 +35,12 @@ public class VenueReviewController {
     @GetMapping
     public ResponseEntity<Page<View>> getReviewsByVenueId(
             @PathVariable Long venueId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+            @PageableDefault(
+                page = AccessRules.DEFAULT_PAGE,
+                size = AccessRules.DEFAULT_PAGE_SIZE
+            ) Pageable pageable) {
         access.requireVisible(venueService.getVenueById(venueId));
-        return ResponseEntity.ok(reviewService.getReviewsByVenueId(venueId, page, size).map(View::from));
+        return ResponseEntity.ok(reviewService.getReviewsByVenueId(venueId, pageable).map(View::from));
     }
 
     @PostMapping

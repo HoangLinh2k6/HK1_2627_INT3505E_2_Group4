@@ -7,7 +7,6 @@ import group4.backend.soa.repository.VenueRepository;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
@@ -16,13 +15,11 @@ import org.springframework.stereotype.Service;
 public class VenueService {
     private final VenueRepository venueRepository;
 
-    public Page<Venue> getVenues(int page, int size) {
-        Pageable pageable = PageRequest.of(page, size);
+    public Page<Venue> getVenues(Pageable pageable) {
         return venueRepository.findByStatus(VenueStatus.ACTIVE, pageable);
     }
 
-    public Page<Venue> getVenuesByCityAndStatus(String city, VenueStatus status, int page, int size) {
-        Pageable pageable = PageRequest.of(page, size);
+    public Page<Venue> getVenuesByCityAndStatus(String city, VenueStatus status, Pageable pageable) {
         Page<Venue> venues = venueRepository.findByCityAndStatus(city, status, pageable);
         if (venues.isEmpty()) {
             throw AccessRules.notFound("Venue");
@@ -30,8 +27,7 @@ public class VenueService {
         return venues;
     }
 
-    public Page<Venue> getVenuesByCityAndDistrictAndStatus(String city, String district, VenueStatus status, int page, int size) {
-        Pageable pageable = PageRequest.of(page, size);
+    public Page<Venue> getVenuesByCityAndDistrictAndStatus(String city, String district, VenueStatus status, Pageable pageable) {
         Page<Venue> venues = venueRepository.findByCityAndDistrictAndStatus(city, district, status, pageable);
         if (venues.isEmpty()) {
             throw AccessRules.notFound("Venue");

@@ -5,7 +5,7 @@ import group4.backend.soa.entity.Venue;
 import group4.backend.soa.enums.CourtStatus;
 import group4.backend.soa.error.ApiErrorResponse.FieldError;
 import group4.backend.soa.error.ApiException;
-import group4.backend.soa.repository.SportTypeRepository;
+import group4.backend.soa.service.SportTypeService;
 import group4.backend.soa.service.VenueService;
 import group4.backend.soa.service.CourtService;
 import group4.backend.soa.entity.Court;
@@ -22,7 +22,7 @@ import java.util.List;
 public class VenueCourtController {
     private final CourtService courtService;
     private final VenueService venueService;
-    private final SportTypeRepository sportTypes;
+    private final SportTypeService sportTypeService;
     private final AccessRules access;
 
     @GetMapping
@@ -53,8 +53,7 @@ public class VenueCourtController {
                     errors);
         }
         Long sportTypeId = court.getSportType().getId();
-        court.setSportType(sportTypes.findById(sportTypeId)
-                .orElseThrow(() -> AccessRules.notFound("Sport type", sportTypeId)));
+        court.setSportType(sportTypeService.getSportTypeById(sportTypeId));
         court.setId(null);
         court.setName(court.getName().strip());
         if (court.getDescription() != null) {
