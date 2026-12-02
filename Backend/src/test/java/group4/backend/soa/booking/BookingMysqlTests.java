@@ -351,7 +351,7 @@ class BookingMysqlTests {
         String instant = time(start).atZone(CourtSchedule.ZONE).toInstant().toString();
         mvc.perform(get("/courts/{id}/availability", court.getId()).param("date", DATE.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.slots[?(@.startTime == '%s')].available".formatted(instant)).value(List.of(available)));
+                .andExpect(jsonPath("$.slots[?(@.startTime == '%s')].available".formatted(instant)).value(available));
     }
 
     private Booking hold(Court court, String start, String end, LocalDateTime expiresAt) {
