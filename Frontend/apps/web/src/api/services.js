@@ -102,17 +102,17 @@ export const aiApi = {
       method: 'POST',
       body: form,
       signal,
-      timeoutMs: 45000,
+      timeoutMs: 60000,
     });
   },
   reviewSummary: (venueId, signal) =>
-    request(`/venues/${venueId}/reviews/summary`, { signal, timeoutMs: 45000 }),
+    request(`/venues/${venueId}/reviews/summary`, { signal, timeoutMs: 60000 }),
   getDamageAssessment: (rentalId, signal) =>
     request(`/equipment-rentals/${rentalId}/damage-assessment`, { signal }),
   assessDamage: (rentalId, { force = false } = {}, signal) =>
     request(`/equipment-rentals/${rentalId}/damage-assessment${force ? '?force=true' : ''}`, {
       method: 'POST',
       signal,
-      timeoutMs: 45000,
+      timeoutMs: 60000,
     }),
 };

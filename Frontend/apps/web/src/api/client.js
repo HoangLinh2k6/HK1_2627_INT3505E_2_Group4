@@ -27,7 +27,7 @@ export async function request(
     signal,
     retryAuth = true,
     responseType = 'json',
-    timeoutMs = 12000,
+    timeoutMs = 30000,
   } = {},
 ) {
   const controller = new AbortController();

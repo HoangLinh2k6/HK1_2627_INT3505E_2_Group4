@@ -1,0 +1,6 @@
+# Cloudflare Pages configuration for Direct Upload deployment (wrangler pages deploy).
+# Configure BACKEND_ORIGIN as a Cloudflare Pages Environment Variable / Secret
+# (do not hardcode backend deployment URLs or secrets in this file).
+name = "datsan-group4"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "apps/web/dist"
