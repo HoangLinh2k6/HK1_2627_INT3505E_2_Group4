@@ -5,13 +5,17 @@ import group4.backend.soa.ai.dto.DamageAssessmentAiResult;
 import group4.backend.soa.ai.dto.ReviewSummaryAiResult;
 import group4.backend.soa.ai.dto.VoiceSearchAiResult;
 import group4.backend.soa.error.AiServiceException;
+
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatusCode;
@@ -56,10 +60,14 @@ public class GeminiAiProviderClient implements AiProviderClient {
             String mimeType,
             List<Map<String, Object>> activeSportsCatalog
     ) {
+        ZoneId vnZone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate today = LocalDate.now(vnZone);
         String catalogJson = toJson(activeSportsCatalog != null ? activeSportsCatalog : List.of());
         String prompt = """
                 You are an AI assistant for a Vietnamese sports court booking app.
                 Transcribe the attached Vietnamese audio and extract court search filters.
+                Current date in Asia/Ho_Chi_Minh: %s (%s).
+                Resolve relative Vietnamese date expressions like "hôm nay", "tối nay", "ngày mai", "cuối tuần này" into exact ISO date (YYYY-MM-DD) for targetDate.
                 Active sports catalog: %s
                 Return ONLY a valid JSON object matching this exact schema:
                 {
@@ -72,7 +80,7 @@ public class GeminiAiProviderClient implements AiProviderClient {
                   "maxPricePerHour": 200000,
                   "warnings": ["string"]
                 }
-                """.formatted(catalogJson);
+                """.formatted(today, today.getDayOfWeek(), catalogJson);
 
         List<Map<String, Object>> parts = new ArrayList<>();
         parts.add(textPart(prompt));
