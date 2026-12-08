@@ -12,7 +12,8 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
   const addonServices = new Map(),
     addonAssets = new Map(),
     addonOrders = new Map(),
-    rentalPhotos = new Map();
+    rentalPhotos = new Map(),
+    damageAssessments = new Map();
   let addonSeq = 1;
   const ensureVenueAddons = (venueId) => {
     if (addonServices.has(venueId)) return addonServices.get(venueId);
@@ -885,6 +886,41 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
       }
       if (p[0] === 'venues' && p[2] === 'reviews') {
         visibleVenue(p[1], user);
+        if (p.length === 4 && p[3] === 'summary' && method === 'GET') {
+          const rows = state.reviews
+            .filter((r) => r.venueId === p[1])
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          if (rows.length < 3) {
+            return single({
+              venueId: p[1],
+              status: 'INSUFFICIENT_DATA',
+              cached: false,
+              stale: false,
+              reviewCount: rows.length,
+              minRequiredReviews: 3,
+              summaryText: null,
+              pros: [],
+              cons: [],
+              sentiment: 'NEUTRAL',
+              updatedAt: null,
+            });
+          }
+          const avg = rows.reduce((s, r) => s + r.rating, 0) / rows.length;
+          const sentiment = avg >= 4 ? 'POSITIVE' : avg >= 3 ? 'MIXED' : 'NEGATIVE';
+          return single({
+            venueId: p[1],
+            status: 'READY',
+            cached: false,
+            stale: false,
+            reviewCount: rows.length,
+            minRequiredReviews: 3,
+            summaryText: `Tổng hợp từ ${rows.length} đánh giá: mặt sân ổn định, ánh sáng tốt và thuận tiện đặt lịch.`,
+            pros: ['Mặt sân sạch đẹp, dễ di chuyển', 'Ánh sáng và không gian thoáng'],
+            cons: avg < 4.5 ? ['Giờ cao điểm buổi tối dễ hết sân'] : [],
+            sentiment,
+            updatedAt: stamp(),
+          });
+        }
         if (method === 'GET')
           return list(
             state.reviews
@@ -1040,6 +1076,89 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
         if (p.length === 4) {
           const ph = found(photos, p[3], 'ảnh');
           return new Response(ph.blob, { status: 200, headers: { 'Content-Type': ph.blob.type || 'image/png' } });
+        }
+      }
+      if (p[0] === 'ai' && p[1] === 'voice-search' && p.length === 2 && method === 'POST') {
+        const audio = body instanceof FormData ? body.get('audio') : null;
+        if (!audio || (typeof audio.size === 'number' && audio.size === 0)) {
+          fail(400, 'EMPTY_AUDIO_FILE', 'File ghi âm không được để trống.');
+        }
+        const football = state.sports[0];
+        const tomorrow = addDays(localDate(now()), 1);
+        return single({
+          transcript: 'Tìm sân bóng đá Cầu Giấy ngày mai 18 giờ dưới 400 nghìn',
+          filters: {
+            q: `${football?.name || 'Bóng đá'} Cầu Giấy`,
+            district: 'Cầu Giấy',
+            sportId: football?.id || null,
+            sportTypeId: football?.id || null,
+            sportCode: 'BONG_DA',
+            targetDate: tomorrow,
+            date: tomorrow,
+            startTime: '18:00',
+            from: '18:00',
+            maxPricePerHour: 400000,
+            maxPrice: 400000,
+          },
+          warnings: [],
+        });
+      }
+      if (p[0] === 'equipment-rentals' && p[2] === 'damage-assessment' && p.length === 3) {
+        const me = required();
+        if (!['OWNER', 'ADMIN'].includes(me.role)) {
+          fail(403, 'ACCESS_DENIED', 'Chỉ chủ sân hoặc quản trị viên mới có quyền đánh giá hư hại.');
+        }
+        const rid = p[1];
+        if (method === 'GET') {
+          const existing = damageAssessments.get(rid);
+          if (!existing) {
+            fail(404, 'DAMAGE_ASSESSMENT_NOT_FOUND', `Chưa có kết quả đánh giá hư hại cho lượt thuê #${rid}.`);
+          }
+          return single({ ...existing, cached: true });
+        }
+        if (method === 'POST') {
+          const force = url.searchParams.get('force') === 'true';
+          const existing = damageAssessments.get(rid);
+          if (!force && existing) {
+            return single({ ...existing, cached: true });
+          }
+          const photos = rentalPhotos.get(rid) || [];
+          const requiredSlots = [
+            ['CHECK_IN', 'OVERVIEW'],
+            ['CHECK_IN', 'DETAIL'],
+            ['CHECK_OUT', 'OVERVIEW'],
+            ['CHECK_OUT', 'DETAIL'],
+          ];
+          const missing = requiredSlots
+            .filter(([ph, ag]) => !photos.some((item) => item.phase === ph && item.angle === ag))
+            .map(([ph, ag]) => `${ph}_${ag}`);
+          if (missing.length > 0) {
+            fail(
+              422,
+              'INCOMPLETE_RENTAL_PHOTOS',
+              `Chưa đủ 4 ảnh nhận/trả thiết bị (thiếu: ${missing.join(', ')}).`,
+            );
+          }
+          const created = {
+            id: existing?.id || `dmg-${addonSeq++}`,
+            rentalId: rid,
+            conditionStatus: 'MINOR_WEAR',
+            damageScore: 15,
+            confidence: 0.88,
+            findings: [
+              {
+                area: 'Bề mặt thiết bị',
+                severity: 'LOW',
+                description: 'Có vết xước nhẹ do sử dụng bình thường, không ảnh hưởng kết cấu.',
+              },
+            ],
+            recommendation: 'Thiết bị đạt yêu cầu hoàn trả, không cần phụ thu hư hại.',
+            modelName: 'stub',
+            cached: false,
+            assessedAt: stamp(),
+          };
+          damageAssessments.set(rid, created);
+          return single(created);
         }
       }
       fail(404, 'NOT_MOCKED', 'Chưa có fixture cho endpoint này.');

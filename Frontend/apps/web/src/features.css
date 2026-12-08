@@ -653,11 +653,253 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* AI features: voice search, review summary, and rental damage assessment */
+.search-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.search-panel .voice-mic-btn {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.search-panel .voice-mic-btn.recording {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+@media (max-width: 900px) {
+  .search-panel .search-actions {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .search-panel .search-actions > .button:first-child {
+    flex: 1;
+  }
+}
+.voice-result-banner {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #cfe0d2;
+  background: #f4faf5;
+  display: grid;
+  gap: 8px;
+}
+.voice-result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.voice-result-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #1f4d36;
+  font-size: 14px;
+}
+.voice-transcript {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  color: #1f2a22;
+}
+.voice-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.voice-pill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e2f1e6;
+  color: #1d4a33;
+}
+.voice-warnings {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #92400e;
+}
+.voice-warnings li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-summary-card {
+  margin-bottom: 22px;
+  border: 1px solid #d4e3d7;
+  background: #f8fbf8;
+  display: grid;
+  gap: 12px;
+}
+.ai-summary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-summary-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #1f4d36;
+  font-size: 15px;
+}
+.ai-sentiment,
+.ai-condition {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.ai-sentiment.positive,
+.ai-condition.intact {
+  background: #dcfce7;
+  color: #166534;
+}
+.ai-sentiment.mixed,
+.ai-condition.minor_wear {
+  background: #fef3c7;
+  color: #92400e;
+}
+.ai-sentiment.neutral {
+  background: #edf0e9;
+  color: #4b5563;
+}
+.ai-sentiment.negative,
+.ai-condition.damaged,
+.ai-condition.severe_damage {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.ai-summary-text {
+  margin: 0;
+  line-height: 1.65;
+  font-size: 14px;
+}
+.ai-pros-cons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.ai-list-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #e2e8de;
+  display: grid;
+  gap: 8px;
+}
+.ai-list-box > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ai-list-box.pros > span {
+  color: #166534;
+}
+.ai-list-box.cons > span {
+  color: #9a3412;
+}
+.ai-list-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ai-summary-meta {
+  font-size: 12px;
+}
+.ai-damage-box {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px dashed #d4deca;
+  display: grid;
+  gap: 10px;
+}
+.ai-damage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-damage-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #1f4d36;
+}
+.ai-damage-result {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #dce5d8;
+  background: #f9fbf7;
+  display: grid;
+  gap: 8px;
+}
+.ai-damage-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.ai-findings-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ai-severity {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.ai-severity.low {
+  background: #edf0e9;
+  color: #4b5563;
+}
+.ai-severity.medium {
+  background: #fef3c7;
+  color: #92400e;
+}
+.ai-severity.high {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.ai-recommendation {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
 @media (max-width: 700px) {
   .bill-breakdown,
   .addon-reserve-form,
   .photo-grid,
-  .asset-add-form {
+  .asset-add-form,
+  .ai-pros-cons {
     grid-template-columns: minmax(0, 1fr);
   }
 }

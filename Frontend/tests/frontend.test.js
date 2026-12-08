@@ -450,13 +450,95 @@ test('booking/payment privacy, completion and refund state remain separate', asy
   assert.equal((await t.call(`/venues/${V}/reviews`)).body.meta.total, 0);
 });
 
-test('all 37 frontend operations have contract-validated responses; callback is reserved', () => {
+test('AI voice search, review summary, and damage assessment conform to contract', async () => {
+  const t = await setup();
+
+  // 1. Voice search (multipart FormData)
+  const audioForm = new FormData();
+  audioForm.append('audio', new Blob(['fake-audio-bytes'], { type: 'audio/webm' }), 'query.webm');
+  const voiceRes = await t.call('/ai/voice-search', { method: 'POST', body: audioForm });
+  assert.equal(voiceRes.status, 200);
+  assert.equal(voiceRes.body.data.filters.district, 'Cầu Giấy');
+
+  // 2. Venue review summary (INSUFFICIENT_DATA when < 3 reviews)
+  const summaryRes = await t.call(`/venues/${V}/reviews/summary`);
+  assert.equal(summaryRes.status, 200);
+  assert.equal(summaryRes.body.data.status, 'INSUFFICIENT_DATA');
+  assert.equal(summaryRes.body.data.minRequiredReviews, 3);
+
+  // 3. Equipment rental damage assessment (role guard, 4-photo gate, cached GET, force POST)
+  const rentalId = 'demo-rental-ai';
+  assert.equal(
+    (
+      await t.call(`/equipment-rentals/${rentalId}/damage-assessment`, {
+        user: t.player,
+        method: 'POST',
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await t.call(`/equipment-rentals/${rentalId}/damage-assessment`, {
+        user: t.owner,
+        method: 'GET',
+      })
+    ).status,
+    404,
+  );
+  assert.equal(
+    (
+      await t.call(`/equipment-rentals/${rentalId}/damage-assessment`, {
+        user: t.owner,
+        method: 'POST',
+      })
+    ).status,
+    422,
+  );
+
+  // Upload all 4 required rental photos through mock transport
+  for (const [phase, angle] of [
+    ['CHECK_IN', 'OVERVIEW'],
+    ['CHECK_IN', 'DETAIL'],
+    ['CHECK_OUT', 'OVERVIEW'],
+    ['CHECK_OUT', 'DETAIL'],
+  ]) {
+    const form = new FormData();
+    form.append('phase', phase);
+    form.append('angle', angle);
+    form.append('file', new Blob(['img'], { type: 'image/png' }), `${phase}_${angle}.png`);
+    const up = await t.mock.send(`/rentals/${rentalId}/photos`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${t.player.accessToken}` },
+      body: form,
+    });
+    assert.equal(up.status, 200);
+  }
+
+  const assessed = await t.call(`/equipment-rentals/${rentalId}/damage-assessment`, {
+    user: t.owner,
+    method: 'POST',
+  });
+  assert.equal(assessed.status, 200);
+  assert.equal(assessed.body.data.conditionStatus, 'MINOR_WEAR');
+  assert.equal(assessed.body.data.cached, false);
+
+  const fetched = await t.call(`/equipment-rentals/${rentalId}/damage-assessment`, {
+    user: t.owner,
+    method: 'GET',
+  });
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.body.data.cached, true);
+  assert.equal(fetched.body.data.id, assessed.body.data.id);
+});
+
+test('all 41 frontend operations have contract-validated responses; callback is reserved', () => {
   const expected = Object.values(frontendContract.paths).flatMap((item) =>
     Object.values(item)
       .filter((op) => op.operationId && !op['x-backend-only'])
       .map((op) => op.operationId),
   );
-  assert.equal(expected.length, 37);
+  assert.equal(expected.length, 41);
   assert.deepEqual(
     expected.filter((id) => !covered.has(id)),
     [],

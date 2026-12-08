@@ -228,6 +228,57 @@ for (const name of ['Venue', 'Court', 'Booking', 'Review'])
   });
 schemas.SportTypeList = obj({ data: arr(ref('SportType')) });
 schemas.PaymentList = obj({ data: arr(ref('Payment')) });
+schemas.VoiceSearchFilters = obj({
+  q: { type: ['string', 'null'] },
+  district: { type: ['string', 'null'] },
+  sportId: { type: ['string', 'null'] },
+  sportTypeId: { type: ['string', 'null'] },
+  sportCode: { type: ['string', 'null'] },
+  targetDate: { type: ['string', 'null'], format: 'date' },
+  date: { type: ['string', 'null'], format: 'date' },
+  startTime: { type: ['string', 'null'] },
+  from: { type: ['string', 'null'] },
+  maxPricePerHour: { type: ['integer', 'null'], minimum: 0 },
+  maxPrice: { type: ['integer', 'null'], minimum: 0 },
+});
+schemas.VoiceSearchResult = obj({
+  transcript: str(),
+  filters: ref('VoiceSearchFilters'),
+  warnings: arr(str()),
+});
+schemas.VoiceSearchResponse = envelope('VoiceSearchResult');
+schemas.ReviewSummary = obj({
+  venueId: id,
+  status: str({ enum: ['READY', 'INSUFFICIENT_DATA'] }),
+  cached: { type: 'boolean' },
+  stale: { type: 'boolean' },
+  reviewCount: number(),
+  minRequiredReviews: number(1),
+  summaryText: { type: ['string', 'null'] },
+  pros: arr(str()),
+  cons: arr(str()),
+  sentiment: str({ enum: ['POSITIVE', 'NEUTRAL', 'NEGATIVE', 'MIXED'] }),
+  updatedAt: nullableTime,
+});
+schemas.ReviewSummaryResponse = envelope('ReviewSummary');
+schemas.DamageFinding = obj({
+  area: str(),
+  severity: str({ enum: ['LOW', 'MEDIUM', 'HIGH'] }),
+  description: str(),
+});
+schemas.DamageAssessment = obj({
+  id,
+  rentalId: id,
+  conditionStatus: str({ enum: ['INTACT', 'MINOR_WEAR', 'DAMAGED', 'SEVERE_DAMAGE'] }),
+  damageScore: number(0, { maximum: 100 }),
+  confidence: { type: 'number', minimum: 0, maximum: 1 },
+  findings: arr(ref('DamageFinding')),
+  recommendation: str(),
+  modelName: str(),
+  cached: { type: 'boolean' },
+  assessedAt: nullableTime,
+});
+schemas.DamageAssessmentResponse = envelope('DamageAssessment');
 const parameter = (name, location, schema, required = false) => ({
   name,
   in: location,
@@ -669,6 +720,71 @@ operation('/reviews/{id}', 'put', 'replaceReview', 'Reviews', 'Edit own review',
 operation('/reviews/{id}', 'delete', 'deleteReview', 'Reviews', 'Delete own review', {
   status: 204,
 });
+operation(
+  '/venues/{venueId}/reviews/summary',
+  'get',
+  'getVenueReviewSummary',
+  'AI',
+  'Summarize venue reviews with AI (cached)',
+  {
+    public: true,
+    result: 'ReviewSummaryResponse',
+    description:
+      'Returns cached AI summary of recent venue reviews or INSUFFICIENT_DATA when fewer than 3 reviews exist.',
+  },
+);
+paths['/ai/voice-search'] = {
+  post: {
+    operationId: 'voiceSearch',
+    tags: ['AI'],
+    summary: 'Extract structured court search filters from uploaded audio',
+    description:
+      'Accepts multipart/form-data with audio file (max 5 MiB) and returns transcript plus structured filters.',
+    requestBody: {
+      required: true,
+      content: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: ['audio'],
+            properties: {
+              audio: { type: 'string', format: 'binary' },
+            },
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Extracted voice search filters',
+        content: { 'application/json': { schema: ref('VoiceSearchResponse') } },
+      },
+      400: problem,
+      502: problem,
+      503: problem,
+      504: problem,
+    },
+  },
+};
+operation(
+  '/equipment-rentals/{rentalId}/damage-assessment',
+  'get',
+  'getDamageAssessment',
+  'AI',
+  'Read saved AI damage assessment for an equipment rental (OWNER or ADMIN)',
+  { result: 'DamageAssessmentResponse' },
+);
+operation(
+  '/equipment-rentals/{rentalId}/damage-assessment',
+  'post',
+  'assessDamage',
+  'AI',
+  'Run AI damage assessment comparing 4 check-in/check-out photos (OWNER or ADMIN)',
+  {
+    result: 'DamageAssessmentResponse',
+    parameters: [parameter('force', 'query', { type: 'boolean', default: false })],
+  },
+);
 for (const [path, item] of Object.entries(paths)) {
   const names = [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
   if (names.length) item.parameters = names.map((name) => parameter(name, 'path', id, true));
@@ -679,12 +795,12 @@ export const frontendContract = {
     title: 'Đặt Sân — Courts frontend handoff',
     version: '2.0.0-draft',
     description:
-      'Frontend contract for the agreed venues/courts/bookings model. No production backend or MongoDB implementation. All 37 frontend operations are simulated by the browser mock for UI development; see docs/MOCK_SCOPE.md for behavior and limitations. Payment callback is reserved for a future backend/provider integration and is not mocked.',
+      'Frontend contract for the agreed venues/courts/bookings/AI model. All 41 frontend operations are simulated by the browser mock for UI development; see docs/MOCK_SCOPE.md for behavior and limitations. Payment callback is reserved for a future backend/provider integration and is not mocked.',
   },
   servers: [
     { url: '/api/v1', description: 'Future backend via same-origin gateway or Vite proxy' },
   ],
-  tags: ['Auth', 'Users', 'Sports', 'Venues', 'Courts', 'Bookings', 'Payments', 'Reviews'].map(
+  tags: ['Auth', 'Users', 'Sports', 'Venues', 'Courts', 'Bookings', 'Payments', 'Reviews', 'AI'].map(
     (name) => ({ name }),
   ),
   paths,

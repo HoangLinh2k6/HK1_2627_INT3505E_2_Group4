@@ -553,6 +553,83 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
     };
   }
 
+  function normalizeLocalDate(value) {
+    if (!value) return null;
+    if (Array.isArray(value) && value.length >= 3) {
+      return `${value[0]}-${String(value[1]).padStart(2, '0')}-${String(value[2]).padStart(2, '0')}`;
+    }
+    const match = String(value).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  }
+
+  function normalizeVoiceSearch(raw) {
+    const f = raw?.filters || {};
+    const rawSportId = f.sportTypeId ?? f.sportId ?? null;
+    const sportId = rawSportId != null && rawSportId !== '' ? String(rawSportId) : null;
+    const targetDate = normalizeLocalDate(f.targetDate ?? f.date);
+    const rawTime = f.startTime ?? f.from;
+    const startTime = rawTime ? fromLocalTime(rawTime, null) : null;
+    const rawMax = f.maxPricePerHour ?? f.maxPrice;
+    const maxPrice =
+      rawMax !== null && rawMax !== undefined && rawMax !== '' && Number.isFinite(Number(rawMax))
+        ? Number(rawMax)
+        : null;
+    return {
+      transcript: String(raw?.transcript || '').trim(),
+      filters: {
+        q: f.q ? String(f.q).trim() : null,
+        district: f.district ? String(f.district).trim() : null,
+        sportId,
+        sportTypeId: sportId,
+        sportCode: f.sportCode ? String(f.sportCode).trim() : null,
+        targetDate,
+        date: targetDate,
+        startTime,
+        from: startTime,
+        maxPricePerHour: maxPrice,
+        maxPrice,
+      },
+      warnings: Array.isArray(raw?.warnings) ? raw.warnings.filter(Boolean).map(String) : [],
+    };
+  }
+
+  function normalizeReviewSummary(raw, fallbackVenueId) {
+    return {
+      venueId: String(raw?.venueId ?? fallbackVenueId ?? ''),
+      status: String(raw?.status || 'INSUFFICIENT_DATA').toUpperCase(),
+      cached: Boolean(raw?.cached),
+      stale: Boolean(raw?.stale),
+      reviewCount: Number(raw?.reviewCount ?? 0),
+      minRequiredReviews: Number(raw?.minRequiredReviews ?? 3),
+      summaryText: raw?.summaryText ? String(raw.summaryText).trim() : null,
+      pros: Array.isArray(raw?.pros) ? raw.pros.filter(Boolean).map(String) : [],
+      cons: Array.isArray(raw?.cons) ? raw.cons.filter(Boolean).map(String) : [],
+      sentiment: String(raw?.sentiment || 'NEUTRAL').toUpperCase(),
+      updatedAt: raw?.updatedAt ? fromLocalDateTime(raw.updatedAt) : null,
+    };
+  }
+
+  function normalizeDamageAssessment(raw, fallbackRentalId) {
+    return {
+      id: String(raw?.id ?? ''),
+      rentalId: String(raw?.rentalId ?? fallbackRentalId ?? ''),
+      conditionStatus: String(raw?.conditionStatus || 'INTACT').toUpperCase(),
+      damageScore: Number(raw?.damageScore ?? 0),
+      confidence: Number(raw?.confidence ?? 0),
+      findings: Array.isArray(raw?.findings)
+        ? raw.findings.map((item) => ({
+            area: String(item?.area || ''),
+            severity: String(item?.severity || 'LOW').toUpperCase(),
+            description: String(item?.description || ''),
+          }))
+        : [],
+      recommendation: String(raw?.recommendation || ''),
+      modelName: String(raw?.modelName || 'stub'),
+      cached: Boolean(raw?.cached),
+      assessedAt: raw?.assessedAt ? fromLocalDateTime(raw.assessedAt) : null,
+    };
+  }
+
   function findCachedVenueEntry(venueId) {
     if (!catalogCache.items || now() - catalogCache.timestamp >= CACHE_TTL_MS) return null;
     return catalogCache.items.find((x) => x.venue.id === String(venueId)) || null;
@@ -1576,9 +1653,16 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         }
       }
 
-      // 11. Reviews (/venues/{venueId}/reviews, /reviews, /reviews/{id})
+      // 11. Reviews (/venues/{venueId}/reviews, /venues/{venueId}/reviews/summary, /reviews, /reviews/{id})
       if (p[0] === 'venues' && p[2] === 'reviews') {
         const vid = p[1];
+        if (p.length === 4 && p[3] === 'summary' && method === 'GET') {
+          const rawSummary = await callBackend(baseUrl, `/venues/${vid}/reviews/summary`, {
+            headers: authHeaders,
+            signal,
+          });
+          return jsonResponse({ data: normalizeReviewSummary(rawSummary, vid) });
+        }
         if (method === 'GET') {
           const { safePage, safeLimit } = parsePageParams(url, 6);
           const rawPage = await callBackend(
@@ -1673,6 +1757,46 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             signal,
             rawResponse: true,
           });
+        }
+      }
+
+      // 13. AI endpoints (/ai/voice-search, /equipment-rentals/{rentalId}/damage-assessment)
+      if (p[0] === 'ai' && p[1] === 'voice-search' && p.length === 2 && method === 'POST') {
+        const rawVoice = await callBackend(baseUrl, '/ai/voice-search', {
+          method: 'POST',
+          headers: authHeaders,
+          body,
+          signal,
+        });
+        return jsonResponse({ data: normalizeVoiceSearch(rawVoice) });
+      }
+
+      if (p[0] === 'equipment-rentals' && p[2] === 'damage-assessment' && p.length === 3) {
+        const rid = p[1];
+        if (method === 'GET') {
+          const rawAssessment = await callBackend(
+            baseUrl,
+            `/equipment-rentals/${rid}/damage-assessment`,
+            {
+              headers: authHeaders,
+              signal,
+            },
+          );
+          return jsonResponse({ data: normalizeDamageAssessment(rawAssessment, rid) });
+        }
+        if (method === 'POST') {
+          const force = url.searchParams.get('force') === 'true';
+          const qs = force ? '?force=true' : '';
+          const rawAssessment = await callBackend(
+            baseUrl,
+            `/equipment-rentals/${rid}/damage-assessment${qs}`,
+            {
+              method: 'POST',
+              headers: authHeaders,
+              signal,
+            },
+          );
+          return jsonResponse({ data: normalizeDamageAssessment(rawAssessment, rid) });
         }
       }
 

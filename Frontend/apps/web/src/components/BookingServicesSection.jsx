@@ -1,9 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Eye, Package, Plus, Trash2, Upload } from 'lucide-react';
-import { addonApi, bookingApi, rentalPhotoApi } from '../api/services';
+import {
+  Camera,
+  CheckCircle2,
+  Eye,
+  Package,
+  Plus,
+  Trash2,
+  Upload,
+  Sparkles,
+  RefreshCw,
+} from 'lucide-react';
+import { addonApi, aiApi, bookingApi, rentalPhotoApi } from '../api/services';
+import { useAuth } from '../context/AuthContext';
 import { useResource } from '../hooks/useResource';
 import { Button, ErrorBox, Field, Loading, Modal } from './ui';
 import { clockTime, displayDate, money } from '../../../../packages/shared/time';
+
+const CONDITION_META = {
+  INTACT: { label: 'Nguyên vẹn', className: 'intact' },
+  MINOR_WEAR: { label: 'Hao mòn nhẹ', className: 'minor_wear' },
+  DAMAGED: { label: 'Có hư hại', className: 'damaged' },
+  SEVERE_DAMAGE: { label: 'Hư hại nghiêm trọng', className: 'severe_damage' },
+};
+
+const SEVERITY_LABELS = {
+  LOW: 'Nhẹ',
+  MEDIUM: 'Trung bình',
+  HIGH: 'Cao',
+};
 
 const ORDER_STATUS_LABELS = {
   RESERVED: 'Đang giữ',
@@ -27,6 +51,8 @@ export default function BookingServicesSection({
   onBookingChanged,
   onSummaryChange,
 }) {
+  const { user } = useAuth();
+  const canAssessDamage = Boolean(owner || user?.role === 'ADMIN');
   const services = useResource((signal) => addonApi.bookingServices(booking.id, signal), [
     booking.id,
   ]);
@@ -283,6 +309,7 @@ export default function BookingServicesSection({
                         key={`${rental.id}:${photoRefreshKey}`}
                         rental={rental}
                         mine={mine}
+                        canAssessDamage={canAssessDamage}
                         bookingStatus={booking.status}
                         onChanged={() => {
                           setPhotoRefreshKey((k) => k + 1);
@@ -399,11 +426,38 @@ function DeliverRentalModal({ bookingId, venueId, order, onClose, onDelivered })
   );
 }
 
-function RentalPhotosBox({ rental, mine, bookingStatus, onChanged }) {
+function RentalPhotosBox({ rental, mine, canAssessDamage, bookingStatus, onChanged }) {
   const photos = useResource((signal) => rentalPhotoApi.list(rental.id, signal), [rental.id]);
   const [busySlot, setBusySlot] = useState('');
   const [error, setError] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [assessment, setAssessment] = useState(null);
+  const [assessmentLoading, setAssessmentLoading] = useState(false);
+  const [assessmentBusy, setAssessmentBusy] = useState(false);
+  const [assessmentError, setAssessmentError] = useState(null);
+
+  useEffect(() => {
+    if (!canAssessDamage) return;
+    const controller = new AbortController();
+    setAssessmentLoading(true);
+    setAssessmentError(null);
+    aiApi
+      .getDamageAssessment(rental.id, controller.signal)
+      .then((res) => setAssessment(res.data))
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        // 404 means this rental has not been assessed yet; do not show an error banner.
+        if (err?.status === 404) {
+          setAssessment(null);
+        } else {
+          setAssessmentError(err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAssessmentLoading(false);
+      });
+    return () => controller.abort();
+  }, [canAssessDamage, rental.id]);
 
   useEffect(() => {
     return () => {
@@ -418,8 +472,26 @@ function RentalPhotosBox({ rental, mine, bookingStatus, onChanged }) {
 
   const list = photos.data?.data || [];
   const checkInCount = list.filter((p) => p.phase === 'CHECK_IN').length;
-  const hasCheckOut = list.some((p) => p.phase === 'CHECK_OUT');
+  const checkOutCount = list.filter((p) => p.phase === 'CHECK_OUT').length;
+  const uploadedSlotCount = PHOTO_SLOTS.filter((slot) =>
+    list.some((p) => p.phase === slot.phase && p.angle === slot.angle),
+  ).length;
+  const hasAllFourPhotos = uploadedSlotCount === PHOTO_SLOTS.length;
+  const hasCheckOut = checkOutCount > 0;
   const canUploadAny = mine && bookingStatus === 'confirmed' && !rental.returnedAt;
+
+  async function runDamageAssessment(force = false) {
+    setAssessmentBusy(true);
+    setAssessmentError(null);
+    try {
+      const res = await aiApi.assessDamage(rental.id, { force });
+      setAssessment(res.data);
+    } catch (err) {
+      setAssessmentError(err);
+    } finally {
+      setAssessmentBusy(false);
+    }
+  }
 
   async function handleUpload(phase, angle, file) {
     if (!file) return;
@@ -531,6 +603,100 @@ function RentalPhotosBox({ rental, mine, bookingStatus, onChanged }) {
       )}
 
       <ErrorBox error={error} />
+
+      {canAssessDamage && (
+        <div className="ai-damage-box">
+          <div className="ai-damage-head">
+            <strong>
+              <Sparkles size={15} aria-hidden="true" /> Đánh giá hư hại bằng AI
+            </strong>
+            <div className="button-row">
+              {assessment ? (
+                <Button
+                  variant="outline"
+                  loading={assessmentBusy}
+                  disabled={!hasAllFourPhotos}
+                  onClick={() => runDamageAssessment(true)}
+                >
+                  <RefreshCw size={14} aria-hidden="true" /> Phân tích lại
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  loading={assessmentBusy}
+                  disabled={!hasAllFourPhotos || assessmentLoading}
+                  onClick={() => runDamageAssessment(false)}
+                >
+                  <Sparkles size={14} aria-hidden="true" /> Phân tích hư hại bằng AI
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {!hasAllFourPhotos && (
+            <small className="muted">
+              Cần đủ 4 ảnh nhận & trả (hiện có {uploadedSlotCount}/4) để AI đối chiếu tình trạng
+              thiết bị.
+            </small>
+          )}
+
+          {assessmentLoading ? (
+            <small className="muted">Đang kiểm tra kết quả đánh giá đã lưu…</small>
+          ) : assessment ? (
+            <div className="ai-damage-result">
+              <div className="ai-damage-metrics">
+                <span
+                  className={`ai-condition ${(CONDITION_META[assessment.conditionStatus] || CONDITION_META.MINOR_WEAR).className}`}
+                >
+                  {(CONDITION_META[assessment.conditionStatus] || CONDITION_META.MINOR_WEAR).label}
+                </span>
+                <span>
+                  Điểm hư hại: <strong>{assessment.damageScore}/100</strong>
+                </span>
+                <span>
+                  Độ tin cậy: <strong>{Math.round(Number(assessment.confidence || 0) * 100)}%</strong>
+                </span>
+              </div>
+
+              {assessment.findings?.length > 0 && (
+                <ul className="ai-findings-list">
+                  {assessment.findings.map((f, idx) => (
+                    <li key={idx}>
+                      <strong>{f.area}</strong>{' '}
+                      <span className={`ai-severity ${String(f.severity || 'LOW').toLowerCase()}`}>
+                        {SEVERITY_LABELS[f.severity] || f.severity}
+                      </span>
+                      : {f.description}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {assessment.recommendation && (
+                <p className="ai-recommendation">
+                  <strong>Khuyến nghị:</strong> {assessment.recommendation}
+                </p>
+              )}
+
+              <small className="muted">
+                Mô hình: {assessment.modelName}
+                {assessment.assessedAt
+                  ? ` · Đánh giá lúc ${clockTime(assessment.assessedAt)} ngày ${displayDate(assessment.assessedAt)}`
+                  : ''}
+                {assessment.cached ? ' · Đã lưu' : ''}
+              </small>
+            </div>
+          ) : (
+            hasAllFourPhotos && (
+              <small className="muted">
+                Đã đủ 4 ảnh đối chiếu. Bấm “Phân tích hư hại bằng AI” để kiểm tra.
+              </small>
+            )
+          )}
+
+          <ErrorBox error={assessmentError} />
+        </div>
+      )}
 
       {preview && (
         <Modal title={preview.label} onClose={closePreview} wide>

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowUpRight,
@@ -8,11 +9,56 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  Mic,
+  Square,
+  Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
-import { venueApi, sportApi } from '../api/services';
+import { venueApi, sportApi, aiApi } from '../api/services';
 import { useResource } from '../hooks/useResource';
 import { Button, ErrorBox, Loading, EmptyState, imageFor, districts } from '../components/ui';
 import { localDate, addDays, money, bookingDate } from '../../../../packages/shared/time';
+
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+const PRESET_PRICES = ['300000', '400000', '600000'];
+
+function normalizeLookup(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/^(quan|huyen|thi xa|tp\.?)\s+/i, '')
+    .trim();
+}
+
+function matchDistrict(rawDistrict) {
+  if (!rawDistrict) return '';
+  const target = normalizeLookup(rawDistrict);
+  const found = districts.find((d) => normalizeLookup(d) === target);
+  return found || String(rawDistrict).trim();
+}
+
+function pickRecorderMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+    'audio/mp4',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || '';
+}
+
+function fileExtensionForMime(mime) {
+  const lower = String(mime || '').toLowerCase();
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('wav')) return 'wav';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  return 'webm';
+}
 
 const TIME_OPTIONS = Array.from({ length: 35 }, (_, i) => {
   const totalMinutes = 6 * 60 + i * 30;
@@ -51,6 +97,26 @@ export default function Explore() {
   };
   const resource = useResource((signal) => venueApi.list(query, signal), [params.toString()]);
   const sports = useResource((signal) => sportApi.list(signal), []);
+  const [voiceState, setVoiceState] = useState('idle'); // idle | recording | processing
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [voiceResult, setVoiceResult] = useState(null);
+  const [voiceError, setVoiceError] = useState(null);
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      clearInterval(timerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
   const hasFilters = Boolean(
     query.keyword ||
       query.district ||
@@ -73,6 +139,138 @@ export default function Explore() {
     );
     setParams(next, { preventScrollReset: true });
   }
+
+  function applyVoiceFilters(data) {
+    const f = data?.filters || {};
+    const matchedDistrict = matchDistrict(f.district);
+    const sportId = f.sportTypeId || f.sportId || '';
+    const extractedDate = f.targetDate || f.date || '';
+    const extractedFrom = f.startTime || f.from || '';
+    const extractedMaxPrice = f.maxPricePerHour ?? f.maxPrice;
+    const next = new URLSearchParams();
+    next.set('date', extractedDate ? bookingDate(extractedDate) : date);
+    if (matchedDistrict) next.set('district', matchedDistrict);
+    if (sportId) next.set('sportTypeId', String(sportId));
+    if (extractedFrom) next.set('from', extractedFrom);
+    if (extractedMaxPrice != null && Number(extractedMaxPrice) > 0) {
+      next.set('maxPrice', String(extractedMaxPrice));
+    }
+    // Only use keyword fallback when AI did not extract structured district or sport filters.
+    if (!matchedDistrict && !sportId && f.q) {
+      next.set('keyword', f.q);
+    }
+    if (params.get('sort')) next.set('sort', params.get('sort'));
+    setParams(next, { preventScrollReset: true });
+    setVoiceResult({
+      transcript: data?.transcript || '',
+      filters: {
+        district: matchedDistrict || '',
+        sportTypeId: sportId ? String(sportId) : '',
+        date: extractedDate ? bookingDate(extractedDate) : '',
+        from: extractedFrom || '',
+        maxPrice:
+          extractedMaxPrice != null && Number(extractedMaxPrice) > 0
+            ? String(extractedMaxPrice)
+            : '',
+        keyword: !matchedDistrict && !sportId && f.q ? f.q : '',
+      },
+      warnings: Array.isArray(data?.warnings) ? data.warnings : [],
+    });
+    document.getElementById('pitch-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  async function submitVoiceAudio(audioBlob, filename) {
+    if (!audioBlob || audioBlob.size === 0) {
+      setVoiceError({ message: 'File âm thanh trống. Vui lòng thử ghi âm lại.' });
+      return;
+    }
+    if (audioBlob.size > MAX_AUDIO_BYTES) {
+      setVoiceError({ message: 'File âm thanh vượt quá giới hạn 5 MB.' });
+      return;
+    }
+    setVoiceState('processing');
+    setVoiceError(null);
+    try {
+      const res = await aiApi.voiceSearch(audioBlob, filename);
+      applyVoiceFilters(res.data);
+    } catch (err) {
+      setVoiceError(err);
+    } finally {
+      setVoiceState('idle');
+    }
+  }
+
+  async function startRecording() {
+    setVoiceError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError({
+        message: 'Trình duyệt không hỗ trợ ghi âm trực tiếp qua micro.',
+      });
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mimeType = pickRecorderMime();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        clearInterval(timerRef.current);
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        const resolvedMime = (recorder.mimeType || mimeType || 'audio/webm').split(';')[0];
+        const blob = new Blob(chunksRef.current, { type: resolvedMime });
+        chunksRef.current = [];
+        const ext = fileExtensionForMime(resolvedMime);
+        submitVoiceAudio(blob, `voice-search.${ext}`);
+      };
+      recorder.start();
+      setRecordSeconds(0);
+      setVoiceState('recording');
+      timerRef.current = setInterval(() => {
+        setRecordSeconds((s) => {
+          if (s >= 29) {
+            stopRecording();
+            return 30;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } catch {
+      setVoiceError({
+        message: 'Không thể truy cập micro. Vui lòng cấp quyền micro cho trình duyệt rồi thử lại.',
+      });
+    }
+  }
+
+  function stopRecording() {
+    clearInterval(timerRef.current);
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+  }
+
+  function clearVoiceFilter() {
+    setVoiceResult(null);
+    setVoiceError(null);
+    setParams({ date }, { preventScrollReset: true });
+  }
+
+  const districtOptions =
+    query.district && !districts.includes(query.district)
+      ? [query.district, ...districts]
+      : districts;
+  const customMaxPrice =
+    query.maxPrice && !PRESET_PRICES.includes(String(query.maxPrice)) ? String(query.maxPrice) : '';
+  const fromOptions =
+    from && !TIME_OPTIONS.includes(from) ? [from, ...TIME_OPTIONS.slice(0, -1)] : TIME_OPTIONS.slice(0, -1);
+  const voiceSportName =
+    voiceResult?.filters?.sportTypeId &&
+    sports.data?.data?.find((s) => String(s.id) === String(voiceResult.filters.sportTypeId))?.name;
 
   function search(event) {
     event.preventDefault();
@@ -121,7 +319,7 @@ export default function Explore() {
                 aria-label="Khu vực"
               >
                 <option value="">Tất cả khu vực</option>
-                {districts.map((d) => (
+                {districtOptions.map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
@@ -144,9 +342,33 @@ export default function Explore() {
               />
             </span>
           </label>
-          <Button type="submit">
-            <Search size={16} aria-hidden="true" /> Tìm sân
-          </Button>
+          <div className="search-actions">
+            <Button type="submit">
+              <Search size={16} aria-hidden="true" /> Tìm sân
+            </Button>
+            {voiceState === 'recording' ? (
+              <Button
+                type="button"
+                className="voice-mic-btn recording"
+                onClick={stopRecording}
+                title={`Dừng ghi âm và tìm sân (00:${String(recordSeconds).padStart(2, '0')})`}
+                aria-label={`Dừng ghi âm và tìm sân (00:${String(recordSeconds).padStart(2, '0')})`}
+              >
+                <Square size={15} fill="currentColor" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                className="voice-mic-btn"
+                loading={voiceState === 'processing'}
+                onClick={startRecording}
+                title={voiceState === 'processing' ? 'AI đang nhận dạng giọng nói…' : 'Tìm sân bằng giọng nói AI'}
+                aria-label="Tìm sân bằng giọng nói AI"
+              >
+                {voiceState === 'processing' ? null : <Mic size={18} aria-hidden="true" />}
+              </Button>
+            )}
+          </div>
         </form>
 
         <div className="quick-locations">
@@ -162,6 +384,53 @@ export default function Explore() {
             </button>
           ))}
         </div>
+
+        {voiceError && <ErrorBox error={voiceError} />}
+
+        {voiceResult && (
+          <div className="voice-result-banner" role="status">
+            <div className="voice-result-head">
+              <strong>
+                <Sparkles size={15} aria-hidden="true" /> Tìm kiếm giọng nói AI
+              </strong>
+              <button type="button" className="text-button" onClick={clearVoiceFilter}>
+                <X size={14} aria-hidden="true" /> Xóa lọc giọng nói
+              </button>
+            </div>
+            {voiceResult.transcript && (
+              <p className="voice-transcript">“{voiceResult.transcript}”</p>
+            )}
+            <div className="voice-filter-pills">
+              {voiceSportName && <span className="voice-pill">Môn: {voiceSportName}</span>}
+              {voiceResult.filters.district && (
+                <span className="voice-pill">Khu vực: {voiceResult.filters.district}</span>
+              )}
+              {voiceResult.filters.date && (
+                <span className="voice-pill">Ngày: {voiceResult.filters.date}</span>
+              )}
+              {voiceResult.filters.from && (
+                <span className="voice-pill">Từ giờ: {voiceResult.filters.from}</span>
+              )}
+              {voiceResult.filters.maxPrice && (
+                <span className="voice-pill">
+                  Giá tối đa: {money(Number(voiceResult.filters.maxPrice))}/giờ
+                </span>
+              )}
+              {voiceResult.filters.keyword && (
+                <span className="voice-pill">Từ khóa: {voiceResult.filters.keyword}</span>
+              )}
+            </div>
+            {voiceResult.warnings.length > 0 && (
+              <ul className="voice-warnings">
+                {voiceResult.warnings.map((w, idx) => (
+                  <li key={idx}>
+                    <AlertTriangle size={13} aria-hidden="true" /> {w}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       <section id="pitch-results" className="results-section">
@@ -243,6 +512,11 @@ export default function Explore() {
               onChange={(e) => update({ maxPrice: e.target.value })}
             >
               <option value="">Mọi mức giá</option>
+              {customMaxPrice && (
+                <option value={customMaxPrice}>
+                  Đến {money(Number(customMaxPrice))}/giờ
+                </option>
+              )}
               <option value="300000">Đến 300.000đ/giờ</option>
               <option value="400000">Đến 400.000đ/giờ</option>
               <option value="600000">Đến 600.000đ/giờ</option>
@@ -254,7 +528,7 @@ export default function Explore() {
               onChange={(e) => update({ from: e.target.value })}
             >
               <option value="">Từ giờ</option>
-              {TIME_OPTIONS.slice(0, -1).map((t) => (
+              {fromOptions.map((t) => (
                 <option key={t} value={t}>
                   Từ {t}
                 </option>

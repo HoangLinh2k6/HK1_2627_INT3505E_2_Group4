@@ -3,11 +3,11 @@ openapi: 3.1.1
 info:
   title: Đặt Sân — Courts frontend handoff
   version: 2.0.0-draft
-  description: Frontend contract for the agreed venues/courts/bookings model. No
-    production backend or MongoDB implementation. All 37 frontend operations are
-    simulated by the browser mock for UI development; see docs/MOCK_SCOPE.md for
-    behavior and limitations. Payment callback is reserved for a future
-    backend/provider integration and is not mocked.
+  description: Frontend contract for the agreed venues/courts/bookings/AI model.
+    All 41 frontend operations are simulated by the browser mock for UI
+    development; see docs/MOCK_SCOPE.md for behavior and limitations. Payment
+    callback is reserved for a future backend/provider integration and is not
+    mocked.
 servers:
   - url: /api/v1
     description: Future backend via same-origin gateway or Vite proxy
@@ -20,6 +20,7 @@ tags:
   - name: Bookings
   - name: Payments
   - name: Reviews
+  - name: AI
 paths:
   /auth/register:
     post:
@@ -3066,6 +3067,277 @@ paths:
           type: string
           minLength: 1
           description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
+  /venues/{venueId}/reviews/summary:
+    get:
+      operationId: getVenueReviewSummary
+      tags:
+        - AI
+      summary: Summarize venue reviews with AI (cached)
+      description: Returns cached AI summary of recent venue reviews or
+        INSUFFICIENT_DATA when fewer than 3 reviews exist.
+      security: []
+      parameters: []
+      responses:
+        "200":
+          description: Success
+          headers: {}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewSummaryResponse"
+        "400":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    parameters:
+      - name: venueId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
+  /ai/voice-search:
+    post:
+      operationId: voiceSearch
+      tags:
+        - AI
+      summary: Extract structured court search filters from uploaded audio
+      description: Accepts multipart/form-data with audio file (max 5 MiB) and returns
+        transcript plus structured filters.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - audio
+              properties:
+                audio:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Extracted voice search filters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceSearchResponse"
+        "400":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "502":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "504":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /equipment-rentals/{rentalId}/damage-assessment:
+    get:
+      operationId: getDamageAssessment
+      tags:
+        - AI
+      summary: Read saved AI damage assessment for an equipment rental (OWNER or ADMIN)
+      description: ""
+      security:
+        - bearerAuth: []
+      parameters: []
+      responses:
+        "200":
+          description: Success
+          headers: {}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DamageAssessmentResponse"
+        "400":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    post:
+      operationId: assessDamage
+      tags:
+        - AI
+      summary: Run AI damage assessment comparing 4 check-in/check-out photos (OWNER
+        or ADMIN)
+      description: ""
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Success
+          headers: {}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DamageAssessmentResponse"
+        "400":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "500":
+          description: Problem Details; inspect status/code, not translated detail.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    parameters:
+      - name: rentalId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
 components:
   schemas:
     User:
@@ -4266,6 +4538,240 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Payment"
+      required:
+        - data
+    VoiceSearchFilters:
+      type: object
+      additionalProperties: false
+      properties:
+        q:
+          type:
+            - string
+            - "null"
+        district:
+          type:
+            - string
+            - "null"
+        sportId:
+          type:
+            - string
+            - "null"
+        sportTypeId:
+          type:
+            - string
+            - "null"
+        sportCode:
+          type:
+            - string
+            - "null"
+        targetDate:
+          type:
+            - string
+            - "null"
+          format: date
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        startTime:
+          type:
+            - string
+            - "null"
+        from:
+          type:
+            - string
+            - "null"
+        maxPricePerHour:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        maxPrice:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+      required:
+        - q
+        - district
+        - sportId
+        - sportTypeId
+        - sportCode
+        - targetDate
+        - date
+        - startTime
+        - from
+        - maxPricePerHour
+        - maxPrice
+    VoiceSearchResult:
+      type: object
+      additionalProperties: false
+      properties:
+        transcript:
+          type: string
+        filters:
+          $ref: "#/components/schemas/VoiceSearchFilters"
+        warnings:
+          type: array
+          items:
+            type: string
+      required:
+        - transcript
+        - filters
+        - warnings
+    VoiceSearchResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/VoiceSearchResult"
+      required:
+        - data
+    ReviewSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        venueId:
+          type: string
+          minLength: 1
+          description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
+        status:
+          type: string
+          enum:
+            - READY
+            - INSUFFICIENT_DATA
+        cached:
+          type: boolean
+        stale:
+          type: boolean
+        reviewCount:
+          type: integer
+          minimum: 0
+        minRequiredReviews:
+          type: integer
+          minimum: 1
+        summaryText:
+          type:
+            - string
+            - "null"
+        pros:
+          type: array
+          items:
+            type: string
+        cons:
+          type: array
+          items:
+            type: string
+        sentiment:
+          type: string
+          enum:
+            - POSITIVE
+            - NEUTRAL
+            - NEGATIVE
+            - MIXED
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - venueId
+        - status
+        - cached
+        - stale
+        - reviewCount
+        - minRequiredReviews
+        - summaryText
+        - pros
+        - cons
+        - sentiment
+        - updatedAt
+    ReviewSummaryResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/ReviewSummary"
+      required:
+        - data
+    DamageFinding:
+      type: object
+      additionalProperties: false
+      properties:
+        area:
+          type: string
+        severity:
+          type: string
+          enum:
+            - LOW
+            - MEDIUM
+            - HIGH
+        description:
+          type: string
+      required:
+        - area
+        - severity
+        - description
+    DamageAssessment:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
+        rentalId:
+          type: string
+          minLength: 1
+          description: Opaque ID. Clients must not assume ObjectId/UUID/seed values.
+        conditionStatus:
+          type: string
+          enum:
+            - INTACT
+            - MINOR_WEAR
+            - DAMAGED
+            - SEVERE_DAMAGE
+        damageScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/DamageFinding"
+        recommendation:
+          type: string
+        modelName:
+          type: string
+        cached:
+          type: boolean
+        assessedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+      required:
+        - id
+        - rentalId
+        - conditionStatus
+        - damageScore
+        - confidence
+        - findings
+        - recommendation
+        - modelName
+        - cached
+        - assessedAt
+    DamageAssessmentResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/DamageAssessment"
       required:
         - data
   securitySchemes:

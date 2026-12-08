@@ -20,10 +20,18 @@ async function transport(path, options) {
 }
 export async function request(
   path,
-  { method = 'GET', body, headers = {}, signal, retryAuth = true, responseType = 'json' } = {},
+  {
+    method = 'GET',
+    body,
+    headers = {},
+    signal,
+    retryAuth = true,
+    responseType = 'json',
+    timeoutMs = 12000,
+  } = {},
 ) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000),
+  const timeout = setTimeout(() => controller.abort(), timeoutMs),
     abort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
@@ -62,7 +70,15 @@ export async function request(
         window.dispatchEvent(new Event('session-expired'));
         throw new ApiError({ detail: 'Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.' }, 401);
       }
-      return request(path, { method, body, headers, signal, retryAuth: false, responseType });
+      return request(path, {
+        method,
+        body,
+        headers,
+        signal,
+        retryAuth: false,
+        responseType,
+        timeoutMs,
+      });
     }
     if (response.status === 204) return null;
     const isJson = response.headers.get('Content-Type')?.includes('json');

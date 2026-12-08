@@ -94,3 +94,25 @@ export const reviewApi = {
   update: (id, body) => put(`/reviews/${id}`, body),
   remove: (id) => remove(`/reviews/${id}`),
 };
+export const aiApi = {
+  voiceSearch: (audio, filename = 'voice-search.webm', signal) => {
+    const form = new FormData();
+    form.append('audio', audio, filename);
+    return request('/ai/voice-search', {
+      method: 'POST',
+      body: form,
+      signal,
+      timeoutMs: 45000,
+    });
+  },
+  reviewSummary: (venueId, signal) =>
+    request(`/venues/${venueId}/reviews/summary`, { signal, timeoutMs: 45000 }),
+  getDamageAssessment: (rentalId, signal) =>
+    request(`/equipment-rentals/${rentalId}/damage-assessment`, { signal }),
+  assessDamage: (rentalId, { force = false } = {}, signal) =>
+    request(`/equipment-rentals/${rentalId}/damage-assessment${force ? '?force=true' : ''}`, {
+      method: 'POST',
+      signal,
+      timeoutMs: 45000,
+    }),
+};

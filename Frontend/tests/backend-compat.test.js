@@ -904,6 +904,122 @@ function createMockSpringBackend() {
       return new Response(ph.bytes, { status: 200, headers: { 'Content-Type': ph.contentType } });
     }
 
+    if (path === '/ai/voice-search' && method === 'POST') {
+      assert.equal(isFormData, true, 'Voice search must send multipart FormData');
+      assert.equal(reqHeaders.get('Content-Type'), null, 'Must not force JSON Content-Type');
+      const audio = body.get('audio');
+      if (!audio || audio.size === 0) {
+        return problem(400, 'Audio file is required and must not be empty.');
+      }
+      return json({
+        transcript: 'Tìm sân bóng đá Nam Từ Liêm ngày mai 18 giờ dưới 400 nghìn',
+        filters: {
+          q: 'Bóng đá Nam Từ Liêm',
+          district: 'Nam Từ Liêm',
+          sportId: 1,
+          sportTypeId: 1,
+          sportCode: 'BONG_DA',
+          targetDate: [2026, 11, 10],
+          date: [2026, 11, 10],
+          startTime: [18, 0],
+          from: [18, 0],
+          maxPricePerHour: 400000,
+          maxPrice: 400000,
+        },
+        warnings: ['Fallback warning test'],
+      });
+    }
+
+    if (/^\/venues\/\d+\/reviews\/summary$/.test(path) && method === 'GET') {
+      const vid = Number(path.split('/')[2]);
+      const rows = state.reviews.filter((r) => r.venueId === vid);
+      if (rows.length < 3) {
+        return json({
+          venueId: vid,
+          status: 'INSUFFICIENT_DATA',
+          cached: false,
+          stale: false,
+          reviewCount: rows.length,
+          minRequiredReviews: 3,
+          summaryText: null,
+          pros: [],
+          cons: [],
+          sentiment: 'NEUTRAL',
+          updatedAt: null,
+        });
+      }
+      return json({
+        venueId: vid,
+        status: 'READY',
+        cached: true,
+        stale: false,
+        reviewCount: rows.length,
+        minRequiredReviews: 3,
+        summaryText: 'Sân đẹp, đèn sáng và chủ sân hỗ trợ nhiệt tình.',
+        pros: ['Mặt cỏ êm', 'Đèn LED sáng'],
+        cons: ['Giờ tối đông'],
+        sentiment: 'POSITIVE',
+        updatedAt: '2026-11-09T09:00:00',
+      });
+    }
+
+    if (/^\/equipment-rentals\/\d+\/damage-assessment$/.test(path)) {
+      if (!principal) return problem(401, 'Authentication required');
+      if (!['OWNER', 'ADMIN'].includes(principal.role)) return problem(403, 'Access denied');
+      const rid = Number(path.split('/')[2]);
+      state.damageAssessments ||= new Map();
+      if (method === 'GET') {
+        const existing = state.damageAssessments.get(rid);
+        if (!existing) {
+          return new Response(
+            JSON.stringify({
+              status: 404,
+              code: 'DAMAGE_ASSESSMENT_NOT_FOUND',
+              detail: `No damage assessment found for equipment rental #${rid}.`,
+            }),
+            { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return json({ ...existing, cached: true });
+      }
+      if (method === 'POST') {
+        const force = url.searchParams.get('force') === 'true';
+        const existing = state.damageAssessments.get(rid);
+        if (!force && existing) return json({ ...existing, cached: true });
+        const photos = state.photos.filter((p) => p.rentalId === rid);
+        if (photos.length < 4) {
+          return new Response(
+            JSON.stringify({
+              status: 422,
+              code: 'INCOMPLETE_RENTAL_PHOTOS',
+              detail: 'Cannot assess damage because required photo slots are missing.',
+            }),
+            { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        const saved = {
+          id: existing ? existing.id : 900 + rid,
+          rentalId: rid,
+          conditionStatus: force ? 'DAMAGED' : 'MINOR_WEAR',
+          damageScore: force ? 42 : 12,
+          confidence: 0.91,
+          findings: [
+            {
+              area: 'Khung vợt',
+              severity: force ? 'MEDIUM' : 'LOW',
+              description: force ? 'Phát hiện vết nứt nhỏ ở mép khung.' : 'Xước nhẹ ngoài sơn.',
+            },
+          ],
+          recommendation: force ? 'Kiểm tra kỹ và trao đổi phụ thu với khách.' : 'Đạt chuẩn hoàn trả.',
+          modelName: 'gemini-3.5-flash-lite',
+          cached: false,
+          assessedAt: '2026-11-09T11:30:00',
+        };
+        state.damageAssessments.set(rid, saved);
+        return json(saved);
+      }
+    }
+
     return notFound(`Unhandled ${method} ${path}`);
   }
 
@@ -1612,4 +1728,128 @@ test('cross-browser metadata persistence (V004) and payment confirm/cancel lifec
 
   const finalBooking = await playerCall(`/bookings/${bid}`);
   assert.equal(finalBooking.body.data.paymentStatus, 'paid');
+});
+
+test('backend adapter wires AI voice search, venue review summary, and rental damage assessment', async () => {
+  const spring = createMockSpringBackend();
+  const adapter = createBackendTransport({ fetchImpl: spring.fetchImpl, now: () => NOW });
+
+  async function call(path, { token, ...options } = {}) {
+    const res = await adapter.send(
+      path,
+      {
+        ...options,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      },
+      '/api/v1',
+    );
+    const body = res.status === 204 ? null : await res.json();
+    return { status: res.status, body };
+  }
+
+  // 1. Voice search forwards multipart FormData and normalizes date/time arrays & IDs
+  const voiceForm = new FormData();
+  voiceForm.append('audio', new Blob(['sample-audio'], { type: 'audio/webm' }), 'voice.webm');
+  const voiceRes = await call('/ai/voice-search', { method: 'POST', body: voiceForm });
+  assert.equal(voiceRes.status, 200);
+  assert.equal(voiceRes.body.data.filters.district, 'Nam Từ Liêm');
+  assert.equal(voiceRes.body.data.filters.sportTypeId, '1');
+  assert.equal(voiceRes.body.data.filters.date, '2026-11-10');
+  assert.equal(voiceRes.body.data.filters.from, '18:00');
+  assert.equal(voiceRes.body.data.filters.maxPrice, 400000);
+  assert.deepEqual(voiceRes.body.data.warnings, ['Fallback warning test']);
+
+  // 2. Venue review summary returns INSUFFICIENT_DATA then READY when >= 3 reviews exist
+  const summaryLow = await call('/venues/1/reviews/summary');
+  assert.equal(summaryLow.status, 200);
+  assert.equal(summaryLow.body.data.status, 'INSUFFICIENT_DATA');
+  assert.equal(summaryLow.body.data.venueId, '1');
+
+  spring.state.reviews.push(
+    { id: 101, venueId: 1, rating: 5, comment: 'Rất tốt' },
+    { id: 102, venueId: 1, rating: 4, comment: 'Đèn sáng' },
+    { id: 103, venueId: 1, rating: 5, comment: 'Sân đẹp' },
+  );
+  const summaryReady = await call('/venues/1/reviews/summary');
+  assert.equal(summaryReady.status, 200);
+  assert.equal(summaryReady.body.data.status, 'READY');
+  assert.equal(summaryReady.body.data.sentiment, 'POSITIVE');
+  assert.deepEqual(summaryReady.body.data.pros, ['Mặt cỏ êm', 'Đèn LED sáng']);
+  assert.ok(summaryReady.body.data.updatedAt.endsWith('Z'));
+
+  // 3. Damage assessment enforces OWNER/ADMIN auth, 4-photo gate, cached GET, and ?force=true
+  const playerLogin = await call('/auth/login', {
+    method: 'POST',
+    body: { email: 'player@keosan.demo', password: 'Demo@12345' },
+  });
+  const ownerLogin = await call('/auth/login', {
+    method: 'POST',
+    body: { email: 'owner@keosan.demo', password: 'Demo@12345' },
+  });
+  const playerToken = playerLogin.body.data.accessToken;
+  const ownerToken = ownerLogin.body.data.accessToken;
+
+  const forbidden = await call('/equipment-rentals/500/damage-assessment', {
+    method: 'POST',
+    token: playerToken,
+  });
+  assert.equal(forbidden.status, 403);
+
+  const notYet = await call('/equipment-rentals/500/damage-assessment', {
+    method: 'GET',
+    token: ownerToken,
+  });
+  assert.equal(notYet.status, 404);
+  assert.equal(notYet.body.code, 'DAMAGE_ASSESSMENT_NOT_FOUND');
+
+  const incomplete = await call('/equipment-rentals/500/damage-assessment', {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(incomplete.status, 422);
+  assert.equal(incomplete.body.code, 'INCOMPLETE_RENTAL_PHOTOS');
+
+  // Seed 4 photos for rental 500
+  for (const [phase, angle] of [
+    ['CHECK_IN', 'OVERVIEW'],
+    ['CHECK_IN', 'DETAIL'],
+    ['CHECK_OUT', 'OVERVIEW'],
+    ['CHECK_OUT', 'DETAIL'],
+  ]) {
+    const form = new FormData();
+    form.append('phase', phase);
+    form.append('angle', angle);
+    form.append('file', new Blob(['img'], { type: 'image/png' }), `${phase}_${angle}.png`);
+    await call('/rentals/500/photos', { method: 'POST', token: playerToken, body: form });
+  }
+
+  const assessed = await call('/equipment-rentals/500/damage-assessment', {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(assessed.status, 200);
+  assert.equal(assessed.body.data.id, '1400');
+  assert.equal(assessed.body.data.rentalId, '500');
+  assert.equal(assessed.body.data.conditionStatus, 'MINOR_WEAR');
+  assert.equal(assessed.body.data.damageScore, 12);
+  assert.equal(assessed.body.data.cached, false);
+
+  const cachedGet = await call('/equipment-rentals/500/damage-assessment', {
+    method: 'GET',
+    token: ownerToken,
+  });
+  assert.equal(cachedGet.status, 200);
+  assert.equal(cachedGet.body.data.cached, true);
+
+  const forced = await call('/equipment-rentals/500/damage-assessment?force=true', {
+    method: 'POST',
+    token: ownerToken,
+  });
+  assert.equal(forced.status, 200);
+  assert.equal(forced.body.data.conditionStatus, 'DAMAGED');
+  assert.equal(forced.body.data.damageScore, 42);
+  assert.equal(forced.body.data.cached, false);
 });
