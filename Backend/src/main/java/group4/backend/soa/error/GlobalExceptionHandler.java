@@ -61,6 +61,11 @@ public class GlobalExceptionHandler {
         this.clockProvider = clockProvider;
     }
 
+    @ExceptionHandler(AiServiceException.class)
+    public ResponseEntity<ApiErrorResponse> handleAiServiceException(AiServiceException ex, HttpServletRequest request) {
+        return respond(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, ex.getFieldErrors(), null);
+    }
+
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiErrorResponse> handleApiException(ApiException ex, HttpServletRequest request) {
         return respond(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, ex.getFieldErrors(), null);
