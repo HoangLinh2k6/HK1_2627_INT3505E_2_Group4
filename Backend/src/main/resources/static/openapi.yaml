@@ -71,7 +71,29 @@ tags:
     description: Đặt dịch vụ, giao dụng cụ, check-in và check-out.
   - name: Rental photos
     description: Ảnh nhận và trả dụng cụ. JPEG hoặc PNG, tối đa 5 MiB.
+  - name: AI
+    description: Tìm kiếm sân bằng giọng nói, tóm tắt đánh giá cơ sở (cache-aside) và kiểm tra độ hỏng dụng cụ cho thuê.
+  - name: System
+    description: Kiểm tra tình trạng hoạt động (health probe) cho cloud deployment.
 paths:
+  /health:
+    get:
+      operationId: healthCheck
+      tags:
+        - System
+      summary: Kiểm tra tình trạng Backend (Health Probe)
+      description: Endpoint công khai phục vụ liveness/readiness probe trên nền tảng cloud. Không lộ thông tin nhạy cảm hay API key.
+      security: []
+      responses:
+        "200":
+          description: Backend đang hoạt động bình thường
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: UP
+                aiProvider: stub
   /auth/register:
     post:
       operationId: register
@@ -2983,6 +3005,303 @@ paths:
       tags:
         - Rental photos
       operationId: getRentalsRentalIdPhotosPhotoIdLink
+  /ai/voice-search:
+    post:
+      operationId: aiVoiceSearch
+      tags:
+        - AI
+      summary: Tìm kiếm sân bằng giọng nói
+      description: Nhận tệp âm thanh (tối đa 5 MiB), chuyển giọng nói thành văn bản và trích xuất bộ lọc tìm sân hợp lệ (đã sanitize theo danh mục môn thể thao đang hoạt động).
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - audio
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: Tệp âm thanh (audio/webm, audio/wav, audio/x-wav, audio/mpeg, audio/mp3, audio/ogg, audio/mp4, audio/m4a, audio/aac), tối đa 5 MiB.
+      responses:
+        "200":
+          description: Trích xuất bộ lọc thành công
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceSearchResponse"
+              example:
+                transcript: Tìm sân cầu lông ở quận Cầu Giấy tối nay lúc 19 giờ giá dưới 200 nghìn
+                filters:
+                  q: Cầu lông Cầu Giấy
+                  district: Cầu Giấy
+                  sportId: 1
+                  sportTypeId: 1
+                  sportCode: CAU_LONG
+                  targetDate: "2026-12-08"
+                  date: "2026-12-08"
+                  startTime: "19:00:00"
+                  from: "19:00:00"
+                  maxPricePerHour: 200000
+                  maxPrice: 200000
+                warnings: []
+        "400":
+          description: Tệp âm thanh thiếu, rỗng, vượt quá 5 MiB hoặc MIME không hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:unsupported-audio-type
+                title: Bad Request
+                status: 400
+                detail: Unsupported audio MIME type 'text/plain'.
+                instance: /api/v1/ai/voice-search
+                code: UNSUPPORTED_AUDIO_TYPE
+                timestamp: "2026-12-08T10:00:00Z"
+        "422":
+          description: AI trả về dữ liệu không thể phân tích hợp lệ.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:ai-invalid-response
+                title: Unprocessable Content
+                status: 422
+                detail: AI provider returned malformed JSON for VoiceSearchAiResult.
+                instance: /api/v1/ai/voice-search
+                code: AI_INVALID_RESPONSE
+                timestamp: "2026-12-08T10:00:00Z"
+        "503":
+          description: Dịch vụ AI tạm thời không khả dụng.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:ai-provider-unavailable
+                title: Service Unavailable
+                status: 503
+                detail: AI provider is temporarily unavailable.
+                instance: /api/v1/ai/voice-search
+                code: AI_PROVIDER_UNAVAILABLE
+                timestamp: "2026-12-08T10:00:00Z"
+  /venues/{venueId}/reviews/summary:
+    get:
+      operationId: getVenueReviewSummary
+      tags:
+        - AI
+        - Reviews
+      summary: Tóm tắt đánh giá cơ sở bằng AI (Cache-Aside)
+      description: Trả về tóm tắt ưu/nhược điểm và sắc thái từ các đánh giá gần nhất của cơ sở. Yêu cầu tối thiểu 3 đánh giá; nếu có bản cache cũ khi AI gặp lỗi 503 sẽ trả về kèm `stale=true`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Venue"
+      responses:
+        "200":
+          description: Kết quả tóm tắt hoặc trạng thái chưa đủ dữ liệu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewSummaryResponse"
+              examples:
+                ready:
+                  summary: Đã có bản tóm tắt
+                  value:
+                    venueId: 1
+                    status: READY
+                    cached: true
+                    stale: false
+                    reviewCount: 12
+                    minRequiredReviews: 3
+                    summaryText: Sân sạch đẹp, ánh sáng đạt chuẩn và nhân viên hỗ trợ tốt.
+                    pros:
+                      - Mặt sân bằng phẳng, sạch sẽ
+                      - Hệ thống đèn chiếu sáng tốt
+                    cons:
+                      - Giờ cao điểm buổi tối nhanh hết sân
+                    sentiment: POSITIVE
+                    updatedAt: "2026-12-08T10:00:00"
+                insufficientData:
+                  summary: Chưa đủ 3 đánh giá
+                  value:
+                    venueId: 1
+                    status: INSUFFICIENT_DATA
+                    cached: false
+                    stale: false
+                    reviewCount: 2
+                    minRequiredReviews: 3
+                    summaryText: null
+                    pros: []
+                    cons: []
+                    sentiment: NEUTRAL
+                    updatedAt: null
+        "404":
+          description: Không tìm thấy cơ sở hoặc cơ sở không khả dụng.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:resource-not-found
+                title: Not Found
+                status: 404
+                detail: Venue #999 was not found or is not accessible.
+                instance: /api/v1/venues/999/reviews/summary
+                code: RESOURCE_NOT_FOUND
+                timestamp: "2026-12-08T10:00:00Z"
+        "503":
+          description: Dịch vụ AI không khả dụng và chưa có bản cache dự phòng.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:ai-provider-unavailable
+                title: Service Unavailable
+                status: 503
+                detail: AI provider is temporarily unavailable.
+                instance: /api/v1/venues/1/reviews/summary
+                code: AI_PROVIDER_UNAVAILABLE
+                timestamp: "2026-12-08T10:00:00Z"
+  /equipment-rentals/{rentalId}/damage-assessment:
+    post:
+      operationId: assessRentalDamage
+      tags:
+        - AI
+        - Rental photos
+      summary: Đánh giá độ hỏng thiết bị thuê bằng AI
+      description: So sánh đủ 4 ảnh (`CHECK_IN`/`CHECK_OUT` x `OVERVIEW`/`DETAIL`) để đánh giá tình trạng hư hại. Chỉ dành cho `OWNER` sở hữu cơ sở hoặc `ADMIN`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: force
+          in: query
+          required: false
+          description: Đặt `true` để chạy lại AI và ghi đè kết quả đã lưu.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Kết quả đánh giá độ hỏng thiết bị
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DamageAssessmentResponse"
+              example:
+                id: 10
+                rentalId: 42
+                conditionStatus: INTACT
+                damageScore: 8
+                confidence: 0.92
+                findings:
+                  - area: Tổng thể thân thiết bị
+                    severity: LOW
+                    description: Không phát hiện vết nứt hay biến dạng mới so với ảnh bàn giao.
+                recommendation: Thiết bị nguyên vẹn, đủ điều kiện xác nhận trả đồ và hoàn cọc.
+                modelName: stub
+                cached: false
+                assessedAt: "2026-12-08T10:00:00"
+        "401":
+          description: Chưa xác thực Bearer token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Tài khoản không có quyền OWNER hoặc ADMIN.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy lượt thuê thiết bị hoặc không thuộc cơ sở của OWNER.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: Thiếu ảnh bắt buộc trong 4 slot check-in/check-out.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:incomplete-rental-photos
+                title: Unprocessable Content
+                status: 422
+                detail: "Cannot assess damage for equipment rental #42 because required photo slot(s) are missing: CHECK_OUT_DETAIL."
+                instance: /api/v1/equipment-rentals/42/damage-assessment
+                code: INCOMPLETE_RENTAL_PHOTOS
+                timestamp: "2026-12-08T10:00:00Z"
+        "503":
+          description: Dịch vụ AI hoặc kho ảnh tạm thời không khả dụng.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    get:
+      operationId: getRentalDamageAssessment
+      tags:
+        - AI
+        - Rental photos
+      summary: Lấy kết quả đánh giá độ hỏng đã lưu của lượt thuê
+      description: Trả về bản đánh giá đã lưu cho `rentalId`. Chỉ dành cho `OWNER` sở hữu cơ sở hoặc `ADMIN`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: rentalId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Kết quả đánh giá đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DamageAssessmentResponse"
+        "401":
+          description: Chưa xác thực Bearer token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Tài khoản không có quyền OWNER hoặc ADMIN.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Không tìm thấy lượt thuê, không có quyền truy cập, hoặc chưa có bản đánh giá.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                type: urn:keosan:problem:damage-assessment-not-found
+                title: Not Found
+                status: 404
+                detail: No damage assessment found for equipment rental #42.
+                instance: /api/v1/equipment-rentals/42/damage-assessment
+                code: DAMAGE_ASSESSMENT_NOT_FOUND
+                timestamp: "2026-12-08T10:00:00Z"
 components:
   securitySchemes:
     bearerAuth:
@@ -3891,3 +4210,206 @@ components:
           type: object
         sort:
           type: object
+    VoiceSearchFilters:
+      type: object
+      properties:
+        q:
+          type:
+            - string
+            - "null"
+        district:
+          type:
+            - string
+            - "null"
+        sportId:
+          type:
+            - integer
+            - "null"
+          format: int64
+        sportTypeId:
+          type:
+            - integer
+            - "null"
+          format: int64
+        sportCode:
+          type:
+            - string
+            - "null"
+        targetDate:
+          type:
+            - string
+            - "null"
+          format: date
+        date:
+          type:
+            - string
+            - "null"
+          format: date
+        startTime:
+          type:
+            - string
+            - "null"
+        from:
+          type:
+            - string
+            - "null"
+        maxPricePerHour:
+          type:
+            - integer
+            - "null"
+          format: int64
+        maxPrice:
+          type:
+            - integer
+            - "null"
+          format: int64
+    VoiceSearchResponse:
+      type: object
+      required:
+        - transcript
+        - filters
+        - warnings
+      properties:
+        transcript:
+          type: string
+        filters:
+          $ref: "#/components/schemas/VoiceSearchFilters"
+        warnings:
+          type: array
+          items:
+            type: string
+    ReviewSummaryResponse:
+      type: object
+      required:
+        - venueId
+        - status
+        - cached
+        - stale
+        - reviewCount
+        - minRequiredReviews
+        - pros
+        - cons
+        - sentiment
+      properties:
+        venueId:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum:
+            - READY
+            - INSUFFICIENT_DATA
+        cached:
+          type: boolean
+        stale:
+          type: boolean
+        reviewCount:
+          type: integer
+          format: int64
+        minRequiredReviews:
+          type: integer
+        summaryText:
+          type:
+            - string
+            - "null"
+        pros:
+          type: array
+          items:
+            type: string
+        cons:
+          type: array
+          items:
+            type: string
+        sentiment:
+          type: string
+          enum:
+            - POSITIVE
+            - NEUTRAL
+            - NEGATIVE
+            - MIXED
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    DamageFindingItem:
+      type: object
+      required:
+        - area
+        - severity
+        - description
+      properties:
+        area:
+          type: string
+        severity:
+          type: string
+          enum:
+            - LOW
+            - MEDIUM
+            - HIGH
+        description:
+          type: string
+    DamageAssessmentResponse:
+      type: object
+      required:
+        - rentalId
+        - conditionStatus
+        - damageScore
+        - confidence
+        - findings
+        - recommendation
+        - modelName
+        - cached
+      properties:
+        id:
+          type:
+            - integer
+            - "null"
+          format: int64
+        rentalId:
+          type: integer
+          format: int64
+        conditionStatus:
+          type: string
+          enum:
+            - INTACT
+            - MINOR_WEAR
+            - DAMAGED
+            - SEVERE_DAMAGE
+        damageScore:
+          type: integer
+          minimum: 0
+          maximum: 100
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/DamageFindingItem"
+        recommendation:
+          type: string
+        modelName:
+          type: string
+        cached:
+          type: boolean
+        assessedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HealthStatus:
+      type: object
+      required:
+        - status
+        - aiProvider
+      properties:
+        status:
+          type: string
+          example: UP
+        aiProvider:
+          type: string
+          enum:
+            - stub
+            - live

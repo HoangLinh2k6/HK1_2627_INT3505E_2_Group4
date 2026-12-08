@@ -19,7 +19,7 @@ cd HK1_2627_INT3505E_2_Group4/Backend
 
 ### 2. Cấu hình `.env`
 
-Copy file mẫu [.env.example](.env.example) thành `.env` ngay trong thư mục `Backend/`:
+Copy file mẫu [.env.example](.env) thành `.env` ngay trong thư mục `Backend/`:
 
 ```powershell
 Copy-Item .env.example .env

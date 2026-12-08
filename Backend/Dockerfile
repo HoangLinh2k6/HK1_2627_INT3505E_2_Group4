@@ -10,7 +10,7 @@ WORKDIR /app
 
 COPY --from=build /build/target/backend-*.jar ./app.jar
 
-ENV PORT=10000
-EXPOSE 10000
+ENV PORT=8080
+EXPOSE 8080
 USER 10001:10001
 ENTRYPOINT ["java", "-jar", "app.jar"]

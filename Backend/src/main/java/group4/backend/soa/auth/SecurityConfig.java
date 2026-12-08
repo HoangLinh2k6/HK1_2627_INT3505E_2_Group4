@@ -101,9 +101,11 @@ public class SecurityConfig {
                 .addFilterBefore(new BearerFilter(auth), AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(GET, "/swagger-ui.html", "/swagger-ui/**", "/openapi.yaml").permitAll()
-                        .requestMatchers(POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout").permitAll()
+                        .requestMatchers(GET, "/health", "/swagger-ui.html", "/swagger-ui/**", "/openapi.yaml").permitAll()
+                        .requestMatchers(POST, "/auth/register", "/auth/login", "/auth/refresh", "/auth/logout",
+                                "/ai/voice-search").permitAll()
                         .requestMatchers(GET, "/venues", "/venues/*", "/venues/*/courts", "/venues/*/reviews",
+                                "/venues/*/reviews/summary",
                                 "/venues/*/services",
                                 "/courts", "/courts/*", "/courts/*/availability", "/courts/*/quote",
                                 "/sport-types", "/reviews").permitAll()
@@ -136,6 +138,8 @@ public class SecurityConfig {
                                 .hasAnyRole("CUSTOMER", "OWNER")
                         .requestMatchers(DELETE, "/bookings/*/services/*").hasAnyRole("CUSTOMER", "OWNER")
                         .requestMatchers(POST, "/bookings/*/check-out").hasAnyRole("CUSTOMER", "OWNER")
+                        .requestMatchers(POST, "/equipment-rentals/*/damage-assessment").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(GET, "/equipment-rentals/*/damage-assessment").hasAnyRole("OWNER", "ADMIN")
                         .anyRequest().denyAll())
                 .build();
     }

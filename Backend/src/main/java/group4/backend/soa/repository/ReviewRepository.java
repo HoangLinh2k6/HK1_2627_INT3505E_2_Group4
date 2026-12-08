@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -31,4 +32,11 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     @Query("SELECT AVG(r.rating) FROM Review r WHERE r.venue.id = :venueId")
     Double findAverageRatingByVenueId(@Param("venueId") Long venueId);
+
+    long countByVenueId(Long venueId);
+
+    @Query("SELECT MAX(r.createdAt) FROM Review r WHERE r.venue.id = :venueId")
+    LocalDateTime findLastReviewAtByVenueId(@Param("venueId") Long venueId);
+
+    List<Review> findTop30ByVenueIdOrderByCreatedAtDesc(Long venueId);
 }

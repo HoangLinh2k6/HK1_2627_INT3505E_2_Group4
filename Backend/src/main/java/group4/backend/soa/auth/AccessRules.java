@@ -24,10 +24,22 @@ public class AccessRules {
         return principal.userId();
     }
 
+    public boolean isAdmin() {
+        AuthPrincipal principal = principal();
+        return principal != null && principal.role() == Role.ADMIN;
+    }
+
     public boolean owns(Venue venue) {
         AuthPrincipal principal = principal();
         return principal != null && principal.role() == Role.OWNER
+                && venue != null && venue.getOwner() != null
                 && principal.userId().equals(venue.getOwner().getId());
+    }
+
+    public void requireOwnerOrAdmin(Venue venue, String resource, Long id) {
+        if (!(isAdmin() || owns(venue))) {
+            throw notFound(resource, id);
+        }
     }
 
     public boolean canSee(Venue venue) {
