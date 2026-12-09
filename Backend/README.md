@@ -19,7 +19,7 @@ cd HK1_2627_INT3505E_2_Group4/Backend
 
 ### 2. Cấu hình `.env`
 
-Copy file mẫu [.env.example](.env) thành `.env` ngay trong thư mục `Backend/`:
+Copy file mẫu [.env.example](.env.example) thành `.env` ngay trong thư mục `Backend/`:
 
 ```powershell
 Copy-Item .env.example .env
@@ -29,6 +29,7 @@ Mở `Backend/.env` và điền thông tin thực tế:
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` (bắt buộc)
 - `APP_AUTH_SECURE_COOKIE=false` và `APP_AUTH_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173` (bắt buộc khi chạy HTTP local cùng Vite proxy)
 - `CLOUDINARY_URL` *(nếu dùng tính năng ảnh thuê dụng cụ)*
+- `APP_AI_PROVIDER` (`stub` cho chạy offline/dự phòng hoặc `live` khi dùng Gemini API cùng `APP_AI_GEMINI_API_KEYS`)
 
 > **Lưu ý bảo mật:** Không điền mật khẩu thật vào `application.properties` và không commit file `.env`. Spring Boot tự động đọc `Backend/.env` nhờ cấu hình `spring.config.import=optional:file:.env[.properties]`.
 
@@ -40,6 +41,7 @@ Mở `Backend/.env` và điền thông tin thực tế:
   2. [V002__venue_services_and_rentals.sql](migrations/V002__venue_services_and_rentals.sql)
   3. [V003__cloudinary_rental_photos.sql](migrations/V003__cloudinary_rental_photos.sql)
   4. [V004__catalog_booking_metadata_and_payment_lifecycle.sql](migrations/V004__catalog_booking_metadata_and_payment_lifecycle.sql)
+- **Seed dữ liệu danh mục mẫu:** Nạp file [seed/seed_catalog.sql](seed/seed_catalog.sql) sau khi đã có tài khoản `OWNER`.
 - **Seed tài khoản `OWNER` / `ADMIN` (hoặc reset mật khẩu):**
 
 ```powershell
@@ -67,7 +69,7 @@ Server chạy mặc định tại `http://localhost:8080/api/v1` (thay đổi qu
 ### 5. Mở Swagger UI
 
 - **Swagger UI:** <http://localhost:8080/api/v1/swagger-ui.html>
-- **OpenAPI YAML (63 operations):** <http://localhost:8080/api/v1/openapi.yaml> (nguồn: [openapi.yaml](src/main/resources/static/openapi.yaml))
+- **OpenAPI YAML (68 operations):** <http://localhost:8080/api/v1/openapi.yaml> (nguồn: [openapi.yaml](src/main/resources/static/openapi.yaml))
 
 Để gọi endpoint yêu cầu xác thực trên Swagger UI:
 1. Đăng ký `CUSTOMER` bằng `POST /auth/register` (hoặc dùng tài khoản đã seed ở bước 3).
@@ -79,9 +81,9 @@ Server chạy mặc định tại `http://localhost:8080/api/v1` (thay đổi qu
 
 ## Ghi chú vận hành & Kiểm thử
 
-- **Chạy Unit / WebMvc tests (không cần MySQL):**
+- **Chạy toàn bộ Offline Unit / WebMvc tests (53 tests, không cần MySQL/Gemini):**
   ```powershell
-  .\mvnw.cmd -Dtest=AuthApiTests,CourtScheduleTests,AddonApiTests,AddonServiceTests,PaymentAndMetadataApiTests,ErrorResponseApiTests,CloudinaryRentalPhotosTests test
+  .\mvnw.cmd clean test '-Dtest=!BookingMysqlTests,!BackendApplicationTests'
   ```
 - **Chạy MySQL integration tests (`BookingMysqlTests`):** tạo DB trống có tiền tố `booking_test_` (VD: `booking_test_local`), sau đó chạy:
   ```powershell

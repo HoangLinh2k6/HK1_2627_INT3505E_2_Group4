@@ -94,7 +94,36 @@ docker run --rm -p 8080:8080 --env-file Backend/.env -e PORT=8080 datsan-backend
 
 ---
 
-## 4. Tài liệu API & Kiểm thử
+## 4. Cài đặt & Chạy Frontend
+
+### Yêu cầu môi trường
+- **Node.js 22.12+** và **npm**
+
+### Cấu hình biến môi trường
+Mặc định Frontend kết nối trực tiếp Backend thật (`VITE_API_MODE=http`, proxy `/api/v1` → `http://127.0.0.1:8080`). Copy file mẫu [Frontend/apps/web/.env.example](Frontend/apps/web/.env.example) nếu cần tùy chỉnh:
+
+```powershell
+Copy-Item Frontend\apps\web\.env.example Frontend\apps\web\.env.local
+```
+
+### Khởi chạy & Kiểm thử Frontend
+```powershell
+cd Frontend
+npm install
+npm run dev      # Chạy giao diện tại http://127.0.0.1:5173
+```
+
+Chạy kiểm tra contract, toàn bộ automated tests và production build:
+```powershell
+cd Frontend
+npm run check    # Contract check (42 ops) + 22/22 automated tests + Vite build
+```
+
+*(Chi tiết kiến trúc và chế độ mock dự phòng xem tại [Frontend/README.md](Frontend/README.md).)*
+
+---
+
+## 5. Tài liệu API & Kiểm thử Backend
 
 - **Swagger UI:** `http://localhost:8080/api/v1/swagger-ui.html`
 - **OpenAPI 3.1.0 Spec (68 operations):** [Backend/src/main/resources/static/openapi.yaml](Backend/src/main/resources/static/openapi.yaml)
@@ -115,7 +144,7 @@ cd Backend
 
 ---
 
-## 5. Phương án Demo Dự phòng (Fallback Plan)
+## 6. Phương án Demo Dự phòng (Fallback Plan)
 
 - **Sự cố mạng hoặc hết quota Gemini API:** Đặt `APP_AI_PROVIDER=stub` và khởi động lại Backend. Toàn bộ 3 tính năng AI (`voice-search`, `reviews/summary`, `damage-assessment`) tự động chuyển sang `StubAiProviderClient`, giữ nguyên 100% contract JSON, HTTP status code và dữ liệu tiếng Việt hợp lệ.
 - **Sự cố máy chủ Cloud khi demo:** Chạy Backend cục bộ bằng Maven (`.\mvnw.cmd spring-boot:run`) hoặc Docker trỏ thẳng tới DB Aiven thông qua `Backend/.env`, đồng thời chuyển Postman environment sang `datsan-local.postman_environment.json`.

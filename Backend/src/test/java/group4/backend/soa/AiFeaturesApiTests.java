@@ -57,6 +57,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -92,6 +93,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         VoiceSearchService.class,
         ReviewSummaryService.class,
         DamageAssessmentService.class
+})
+@TestPropertySource(properties = {
+        "app.ai.provider=stub",
+        "app.ai.gemini.model=gemini-3.5-flash-lite"
 })
 class AiFeaturesApiTests {
     private static final Instant NOW = Instant.parse("2026-12-08T10:00:00Z");
