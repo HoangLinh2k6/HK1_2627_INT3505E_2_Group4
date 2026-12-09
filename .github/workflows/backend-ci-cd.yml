@@ -25,22 +25,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
           cache-dependency-path: Backend/pom.xml
 
-      - name: Ensure Maven Wrapper is executable
-        run: chmod +x Backend/mvnw
-
       - name: Run offline unit & WebMvc tests
         working-directory: Backend
-        run: ./mvnw -B test -Dtest='!BookingMysqlTests,!BackendApplicationTests'
+        run: mvn -B test -Dtest='!BookingMysqlTests,!BackendApplicationTests'
 
   deploy:
     name: Build, Push & Deploy Backend
@@ -73,7 +70,7 @@ jobs:
           fi
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
