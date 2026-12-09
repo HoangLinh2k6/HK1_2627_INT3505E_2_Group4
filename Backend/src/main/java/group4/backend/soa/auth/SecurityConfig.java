@@ -140,6 +140,10 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/bookings/*/check-out").hasAnyRole("CUSTOMER", "OWNER")
                         .requestMatchers(POST, "/equipment-rentals/*/damage-assessment").hasAnyRole("OWNER", "ADMIN")
                         .requestMatchers(GET, "/equipment-rentals/*/damage-assessment").hasAnyRole("OWNER", "ADMIN")
+                        .requestMatchers(POST, "/owner-requests").hasRole("CUSTOMER")
+                        .requestMatchers(GET, "/owner-requests/me").authenticated()
+                        .requestMatchers(GET, "/owner-requests").hasRole("ADMIN")
+                        .requestMatchers(POST, "/owner-requests/*/approve", "/owner-requests/*/reject").hasRole("ADMIN")
                         .anyRequest().denyAll())
                 .build();
     }

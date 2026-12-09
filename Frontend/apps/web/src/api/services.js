@@ -116,3 +116,12 @@ export const aiApi = {
       timeoutMs: 60000,
     }),
 };
+export const ownerRequestApi = {
+  submit: (body) => post('/owner-requests', body),
+  mine: (signal) => get('/owner-requests/me', {}, signal),
+  list: (params, signal) => get('/owner-requests', params, signal),
+  approve: (id, reviewNote) =>
+    post(`/owner-requests/${id}/approve`, reviewNote ? { reviewNote } : {}),
+  reject: (id, reviewNote) =>
+    post(`/owner-requests/${id}/reject`, reviewNote ? { reviewNote } : {}),
+};

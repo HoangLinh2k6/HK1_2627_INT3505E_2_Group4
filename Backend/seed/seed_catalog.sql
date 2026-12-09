@@ -166,6 +166,9 @@ SET @v1_court1 = (SELECT id FROM courts WHERE venue_id = @venue1_id AND name = '
 SET @v1_court2 = (SELECT id FROM courts WHERE venue_id = @venue1_id AND name = 'San 2' LIMIT 1);
 SET @v1_court3 = (SELECT id FROM courts WHERE venue_id = @venue1_id AND name = 'San VIP 3' LIMIT 1);
 SET @v2_court1 = (SELECT id FROM courts WHERE venue_id = @venue2_id AND name = 'Sân 5 người A1' LIMIT 1);
+SET @v2_court2 = (SELECT id FROM courts WHERE venue_id = @venue2_id AND name = 'Sân 7 người B1' LIMIT 1);
+SET @v3_court1 = (SELECT id FROM courts WHERE venue_id = @venue3_id AND name = 'Sân Pickleball P1' LIMIT 1);
+SET @v3_court2 = (SELECT id FROM courts WHERE venue_id = @venue3_id AND name = 'Sân Tennis T1' LIMIT 1);
 
 -- -----------------------------------------------------------------------------
 -- 5. Venue add-ons (6 dịch vụ) & Equipment assets (7 thiết bị vật lý)
@@ -415,5 +418,192 @@ SELECT
     'Sáng cuối tuần sân thoáng, chủ sân thân thiện nhưng lúc mình tới quầy nước hết đá lạnh và vợt thuê còn hơi ít lựa chọn.',
     '2026-12-05 10:20:00'
 WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @bk5_id);
+
+-- -----------------------------------------------------------------------------
+-- 10. Completed Bookings + Payments + 4 Reviews cho Venue 2 (Bóng đá Hà Đông)
+-- -----------------------------------------------------------------------------
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @customer_id, @v2_court1,
+    '2026-12-01 20:00:00', '2026-12-01 21:30:00', 450000.00, 'COMPLETED',
+    '2026-12-01 19:55:00', '2026-12-01 21:35:00', 'Đá giao hữu đội 5 người', 'seed-v2-bk-1'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @customer_id AND request_key = 'seed-v2-bk-1');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev1_id, @v2_court2,
+    '2026-12-02 18:30:00', '2026-12-02 20:00:00', 675000.00, 'COMPLETED',
+    '2026-12-02 18:25:00', '2026-12-02 20:05:00', 'Đá sân 7 người công ty', 'seed-v2-bk-2'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev1_id AND request_key = 'seed-v2-bk-2');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev2_id, @v2_court1,
+    '2026-12-03 19:00:00', '2026-12-03 20:30:00', 450000.00, 'COMPLETED',
+    '2026-12-03 18:55:00', '2026-12-03 20:32:00', 'Tập đội bóng sinh viên', 'seed-v2-bk-3'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev2_id AND request_key = 'seed-v2-bk-3');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev3_id, @v2_court2,
+    '2026-12-04 17:00:00', '2026-12-04 18:30:00', 675000.00, 'COMPLETED',
+    '2026-12-04 16:55:00', '2026-12-04 18:30:00', 'Giải phong trào quận', 'seed-v2-bk-4'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev3_id AND request_key = 'seed-v2-bk-4');
+
+SET @v2_bk1 = (SELECT id FROM bookings WHERE user_id = @customer_id AND request_key = 'seed-v2-bk-1' LIMIT 1);
+SET @v2_bk2 = (SELECT id FROM bookings WHERE user_id = @rev1_id AND request_key = 'seed-v2-bk-2' LIMIT 1);
+SET @v2_bk3 = (SELECT id FROM bookings WHERE user_id = @rev2_id AND request_key = 'seed-v2-bk-3' LIMIT 1);
+SET @v2_bk4 = (SELECT id FROM bookings WHERE user_id = @rev3_id AND request_key = 'seed-v2-bk-4' LIMIT 1);
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v2_bk1, 450000.00, 'VNPAY', 'SUCCEEDED', 'SEED-V2-PAY-1', '2026-12-01 19:45:00', '2026-12-01 19:40:00', 'seed-v2-pay-1'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v2_bk1 AND request_key = 'seed-v2-pay-1');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v2_bk2, 675000.00, 'BANK_TRANSFER', 'SUCCEEDED', 'SEED-V2-PAY-2', '2026-12-02 18:10:00', '2026-12-02 18:05:00', 'seed-v2-pay-2'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v2_bk2 AND request_key = 'seed-v2-pay-2');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v2_bk3, 450000.00, 'CASH', 'SUCCEEDED', 'SEED-V2-PAY-3', '2026-12-03 18:50:00', '2026-12-03 18:50:00', 'seed-v2-pay-3'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v2_bk3 AND request_key = 'seed-v2-pay-3');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v2_bk4, 675000.00, 'MOMO', 'SUCCEEDED', 'SEED-V2-PAY-4', '2026-12-04 16:45:00', '2026-12-04 16:40:00', 'seed-v2-pay-4'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v2_bk4 AND request_key = 'seed-v2-pay-4');
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue2_id, @customer_id, @v2_bk1, 5,
+       'Cỏ nhân tạo dày và êm, đèn cao áp buổi tối rất sáng. Có sẵn áo bib và bóng cho thuê nên đi đá rất tiện.',
+       '2026-12-01 22:00:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v2_bk1);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue2_id, @rev1_id, @v2_bk2, 4,
+       'Sân 7 người rộng, thoát nước nhanh sau mưa. Bãi đỗ xe máy rộng rãi nhưng đường Quang Trung giờ tan tầm hơi kẹt.',
+       '2026-12-02 20:45:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v2_bk2);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue2_id, @rev2_id, @v2_bk3, 4,
+       'Giá sân hợp lý cho sinh viên, nhân viên mở đèn đúng giờ. Nên bổ sung thêm ghế băng chờ ngoài đường biên.',
+       '2026-12-03 21:00:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v2_bk3);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue2_id, @rev3_id, @v2_bk4, 3,
+       'Mặt sân ổn và lưới chắn cao nhưng nhà vệ sinh lúc cuối ngày đông khách chưa được dọn kịp.',
+       '2026-12-04 19:15:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v2_bk4);
+
+-- -----------------------------------------------------------------------------
+-- 11. Completed Bookings + Payments + 4 Reviews cho Venue 3 (Pickleball & Tennis)
+-- -----------------------------------------------------------------------------
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @customer_id, @v3_court1,
+    '2026-12-01 07:00:00', '2026-12-01 08:30:00', 270000.00, 'COMPLETED',
+    '2026-12-01 06:55:00', '2026-12-01 08:32:00', 'Đánh Pickleball sáng', 'seed-v3-bk-1'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @customer_id AND request_key = 'seed-v3-bk-1');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev1_id, @v3_court1,
+    '2026-12-02 17:30:00', '2026-12-02 19:00:00', 270000.00, 'COMPLETED',
+    '2026-12-02 17:25:00', '2026-12-02 19:02:00', 'Chơi Pickleball sau giờ làm', 'seed-v3-bk-2'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev1_id AND request_key = 'seed-v3-bk-2');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev2_id, @v3_court2,
+    '2026-12-03 18:00:00', '2026-12-03 19:30:00', 420000.00, 'COMPLETED',
+    '2026-12-03 17:55:00', '2026-12-03 19:35:00', 'Tập Tennis buổi tối', 'seed-v3-bk-3'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev2_id AND request_key = 'seed-v3-bk-3');
+
+INSERT INTO bookings (
+    user_id, court_id, start_time, end_time, total_price, status,
+    checked_in_at, checked_out_at, note, request_key
+)
+SELECT
+    @rev3_id, @v3_court2,
+    '2026-12-04 06:30:00', '2026-12-04 08:00:00', 420000.00, 'COMPLETED',
+    '2026-12-04 06:28:00', '2026-12-04 08:00:00', 'Đánh đơn Tennis sáng', 'seed-v3-bk-4'
+WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE user_id = @rev3_id AND request_key = 'seed-v3-bk-4');
+
+SET @v3_bk1 = (SELECT id FROM bookings WHERE user_id = @customer_id AND request_key = 'seed-v3-bk-1' LIMIT 1);
+SET @v3_bk2 = (SELECT id FROM bookings WHERE user_id = @rev1_id AND request_key = 'seed-v3-bk-2' LIMIT 1);
+SET @v3_bk3 = (SELECT id FROM bookings WHERE user_id = @rev2_id AND request_key = 'seed-v3-bk-3' LIMIT 1);
+SET @v3_bk4 = (SELECT id FROM bookings WHERE user_id = @rev3_id AND request_key = 'seed-v3-bk-4' LIMIT 1);
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v3_bk1, 270000.00, 'VNPAY', 'SUCCEEDED', 'SEED-V3-PAY-1', '2026-12-01 06:50:00', '2026-12-01 06:45:00', 'seed-v3-pay-1'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v3_bk1 AND request_key = 'seed-v3-pay-1');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v3_bk2, 270000.00, 'MOMO', 'SUCCEEDED', 'SEED-V3-PAY-2', '2026-12-02 17:15:00', '2026-12-02 17:10:00', 'seed-v3-pay-2'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v3_bk2 AND request_key = 'seed-v3-pay-2');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v3_bk3, 420000.00, 'BANK_TRANSFER', 'SUCCEEDED', 'SEED-V3-PAY-3', '2026-12-03 17:45:00', '2026-12-03 17:40:00', 'seed-v3-pay-3'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v3_bk3 AND request_key = 'seed-v3-pay-3');
+
+INSERT INTO payments (booking_id, amount, method, status, transaction_ref, paid_at, created_at, request_key)
+SELECT @v3_bk4, 420000.00, 'CASH', 'SUCCEEDED', 'SEED-V3-PAY-4', '2026-12-04 06:25:00', '2026-12-04 06:25:00', 'seed-v3-pay-4'
+WHERE NOT EXISTS (SELECT 1 FROM payments WHERE booking_id = @v3_bk4 AND request_key = 'seed-v3-pay-4');
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue3_id, @customer_id, @v3_bk1, 5,
+       'Mặt sân Pickleball mới sơn độ bám rất tốt, có mái che nên không sợ nắng gắt. Vợt carbon cho thuê còn rất mới.',
+       '2026-12-01 09:00:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v3_bk1);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue3_id, @rev1_id, @v3_bk2, 5,
+       'Không gian thoáng, vị trí Lê Văn Lương tiện đi lại. Đặt lịch online nhanh và check-in không phải chờ đợi.',
+       '2026-12-02 19:30:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v3_bk2);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue3_id, @rev2_id, @v3_bk3, 4,
+       'Sân Tennis buổi tối đèn sáng đều, mặt sân phẳng. Tuy nhiên chưa có phòng thay đồ riêng biệt nên hơi bất tiện.',
+       '2026-12-03 20:10:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v3_bk3);
+
+INSERT INTO reviews (venue_id, user_id, booking_id, rating, comment, created_at)
+SELECT @venue3_id, @rev3_id, @v3_bk4, 3,
+       'Sân đẹp nhưng giá khung giờ sáng cao điểm hơi nhỉnh hơn mặt bằng chung, nên có thêm gói combo giờ chơi.',
+       '2026-12-04 08:40:00'
+WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE booking_id = @v3_bk4);
+
+-- -----------------------------------------------------------------------------
+-- 12. Sample Owner Upgrade Request (PENDING — sẵn sàng demo Admin duyệt)
+-- -----------------------------------------------------------------------------
+INSERT INTO owner_upgrade_requests (user_id, business_name, phone, note, status, created_at)
+SELECT @rev3_id, 'CLB Cầu Lông Đống Đa', '0902000003',
+       'Sở hữu 3 sân cầu lông trong nhà tại Đống Đa, muốn mở đặt lịch online.',
+       'PENDING', NOW()
+WHERE NOT EXISTS (
+    SELECT 1 FROM owner_upgrade_requests WHERE user_id = @rev3_id AND status = 'PENDING'
+);
 
 COMMIT;

@@ -1800,6 +1800,43 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         }
       }
 
+      if (p[0] === 'owner-requests') {
+        if (p.length === 1 && method === 'POST') {
+          const raw = await callBackend(baseUrl, '/owner-requests', {
+            method: 'POST',
+            headers: authHeaders,
+            body,
+            signal,
+          });
+          return jsonResponse(raw, 201);
+        }
+        if (p.length === 1 && method === 'GET') {
+          const statusFilter = url.searchParams.get('status');
+          const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
+          const raw = await callBackend(baseUrl, `/owner-requests${qs}`, {
+            headers: authHeaders,
+            signal,
+          });
+          return jsonResponse(raw);
+        }
+        if (p.length === 2 && p[1] === 'me' && method === 'GET') {
+          const raw = await callBackend(baseUrl, '/owner-requests/me', {
+            headers: authHeaders,
+            signal,
+          });
+          return jsonResponse(raw);
+        }
+        if (p.length === 3 && (p[2] === 'approve' || p[2] === 'reject') && method === 'POST') {
+          const raw = await callBackend(baseUrl, `/owner-requests/${p[1]}/${p[2]}`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: body || {},
+            signal,
+          });
+          return jsonResponse(raw);
+        }
+      }
+
       return problemResponse(404, 'NOT_FOUND', 'Chưa hỗ trợ endpoint này.', path);
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
