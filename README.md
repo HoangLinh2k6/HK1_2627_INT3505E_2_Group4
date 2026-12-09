@@ -75,7 +75,7 @@ Các nhóm biến chính trong `Backend/.env`:
 ### Database & Seed dữ liệu
 - **Schema tự động:** Dự án bật `spring.jpa.hibernate.ddl-auto=update`, Hibernate tự động khởi tạo/cập nhật toàn bộ bảng (bao gồm `venue_review_summaries` và `rental_damage_assessments`) trên Aiven MySQL mà không cần chạy tay SQL migration.
 - **Managed schema cũ:** Các file lịch sử nằm tại `Backend/migrations/` (`V001`–`V004`).
-- **Dữ liệu mẫu:** Nạp danh mục mẫu từ `Backend/seed/seed_catalog.sql`.
+- **Dữ liệu mẫu (idempotent):** Nạp đầy đủ dữ liệu demo (4 môn thể thao, 3 cơ sở, 7 sân, 6 dịch vụ, 7 thiết bị, 7 lịch đặt, 6 thanh toán, 1 lượt thuê dụng cụ và 5 đánh giá cho AI Review Summary) từ [Backend/seed/seed_catalog.sql](Backend/seed/seed_catalog.sql).
 - **Tạo tài khoản `OWNER` / `ADMIN`:** Xem lệnh `--provision-auth-account` trong [Backend/README.md](Backend/README.md).
 
 ### Chạy Local bằng Maven Wrapper
