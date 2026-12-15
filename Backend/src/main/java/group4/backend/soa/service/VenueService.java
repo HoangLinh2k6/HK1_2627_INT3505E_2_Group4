@@ -3,6 +3,8 @@ package group4.backend.soa.service;
 import group4.backend.soa.auth.AccessRules;
 import group4.backend.soa.entity.Venue;
 import group4.backend.soa.enums.VenueStatus;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.VenueSearch.Filters;
 import group4.backend.soa.repository.VenueRepository;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -14,9 +16,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class VenueService {
     private final VenueRepository venueRepository;
+    private final VenueSearch venueSearch;
 
-    public Page<Venue> getVenues(Pageable pageable) {
-        return venueRepository.findByStatus(VenueStatus.ACTIVE, pageable);
+    public Page<Venue> getVenues(Filters filters, Pageable pageable) {
+        int page = pageable.getPageNumber();
+        int size = pageable.getPageSize();
+        Validators.validatePagination(page, size);
+        venueSearch.checkFilters(filters);
+        return venueSearch.search(filters, page, size);
     }
 
     public Page<Venue> getVenuesByCityAndStatus(String city, VenueStatus status, Pageable pageable) {

@@ -39,28 +39,6 @@ public class VenueSearch {
 
     @Transactional(readOnly = true)
     public Page<Venue> search(Filters filters, int page, int size) {
-        var errors = new ArrayList<FieldError>();
-        if (page < 0) {
-            errors.add(FieldError.of("page", "Min", "page must be greater than or equal to 0.", page));
-        }
-        if (size < 1 || size > 100) {
-            errors.add(FieldError.of("size", "Range", "size must be between 1 and 100.", size));
-        }
-        if (filters.sportTypeId() != null && filters.sportTypeId() <= 0) {
-            errors.add(FieldError.of("sportTypeId", "Positive", "sportTypeId must be a positive integer.", filters.sportTypeId()));
-        }
-        if (filters.teamSize() != null && (filters.teamSize() <= 0 || filters.teamSize() > 50)) {
-            errors.add(FieldError.of("teamSize", "Range", "teamSize must be between 1 and 50.", filters.teamSize()));
-        }
-        if (filters.maxPrice() != null && filters.maxPrice().signum() < 0) {
-            errors.add(FieldError.of("maxPrice", "Min", "maxPrice must be greater than or equal to 0 VND.", filters.maxPrice()));
-        }
-        if (!errors.isEmpty()) {
-            throw ApiException.badRequest("INVALID_SEARCH_FILTERS",
-                    errors.size() == 1 ? errors.getFirst().message()
-                            : "Invalid venue search parameters for " + errors.size() + " field(s).",
-                    errors);
-        }
         var time = searchTime(filters);
         String keyword = keyword(filters.q());
         String city = normalized(filters.city());
@@ -97,6 +75,25 @@ public class VenueSearch {
             }
         }
         return new PageImpl<>(items, requestedPage, total);
+    }
+
+    public void checkFilters(Filters filters) {
+        var errors = new ArrayList<FieldError>();
+        if (filters.sportTypeId() != null && filters.sportTypeId() <= 0) {
+            errors.add(FieldError.of("sportTypeId", "Positive", "sportTypeId must be a positive integer.", filters.sportTypeId()));
+        }
+        if (filters.teamSize() != null && (filters.teamSize() <= 0 || filters.teamSize() > 50)) {
+            errors.add(FieldError.of("teamSize", "Range", "teamSize must be between 1 and 50.", filters.teamSize()));
+        }
+        if (filters.maxPrice() != null && filters.maxPrice().signum() < 0) {
+            errors.add(FieldError.of("maxPrice", "Min", "maxPrice must be greater than or equal to 0 VND.", filters.maxPrice()));
+        }
+        if (!errors.isEmpty()) {
+            throw ApiException.badRequest("INVALID_SEARCH_FILTERS",
+                    errors.size() == 1 ? errors.getFirst().message()
+                            : "Invalid venue search parameters for " + errors.size() + " field(s).",
+                    errors);
+        }
     }
 
     private Set<Long> matchingVenues(List<Court> candidates, SearchTime time, LocalDateTime now, BigDecimal maxPrice) {

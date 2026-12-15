@@ -12,22 +12,25 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 
 @RestController
 @RequestMapping("/venues")
 @RequiredArgsConstructor
 public class VenueController {
     private final VenueService venueService;
-    private final VenueSearch venueSearch;
     private final UserService userService;
     private final AccessRules access;
 
     @GetMapping
     public ResponseEntity<Page<Venue>> getVenues(
             @ModelAttribute VenueSearch.Filters filters,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(venueSearch.search(filters, page, size));
+            @PageableDefault(
+                page = Validators.DEFAULT_PAGE,
+                size = Validators.DEFAULT_PAGE_SIZE
+            ) Pageable pageable) {
+        return ResponseEntity.ok(venueService.getVenues(filters, pageable));
     }
 
     @GetMapping("/{id}")
