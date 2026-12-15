@@ -8,8 +8,19 @@ public record DamageAssessmentAiResult(
         int damageScore,
         BigDecimal confidence,
         List<FindingItem> findings,
-        String recommendation
+        String recommendation,
+        String modelName
 ) {
+    public DamageAssessmentAiResult(
+            String conditionStatus,
+            int damageScore,
+            BigDecimal confidence,
+            List<FindingItem> findings,
+            String recommendation
+    ) {
+        this(conditionStatus, damageScore, confidence, findings, recommendation, null);
+    }
+
     public record FindingItem(
             String area,
             String severity,

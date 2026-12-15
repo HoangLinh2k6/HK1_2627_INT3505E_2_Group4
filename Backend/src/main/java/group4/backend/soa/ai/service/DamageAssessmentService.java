@@ -115,7 +115,9 @@ public class DamageAssessmentService {
         String recommendation = (aiResult != null && aiResult.recommendation() != null && !aiResult.recommendation().isBlank())
                 ? aiResult.recommendation().trim()
                 : "Vui lòng kiểm tra trực quan thêm nếu cần.";
-        String modelName = resolveModelName();
+        String modelName = (aiResult != null && aiResult.modelName() != null && !aiResult.modelName().isBlank())
+                ? aiResult.modelName().trim()
+                : resolveModelName();
 
         RentalDamageAssessment entity = existingOpt.orElseGet(RentalDamageAssessment::new);
         entity.setRentalId(rentalId);
@@ -202,11 +204,22 @@ public class DamageAssessmentService {
     }
 
     private String resolveModelName() {
-        if ("live".equalsIgnoreCase(aiProperties.getProvider())) {
-            String model = aiProperties.getGemini().getModel();
-            return (model == null || model.isBlank()) ? "gemini-3.5-flash-lite" : model.trim();
+        String provider = aiProperties.getProvider();
+        if ("live".equalsIgnoreCase(provider)) {
+            return resolveGeminiModelName();
+        }
+        if ("hybrid".equalsIgnoreCase(provider)) {
+            if ("live".equalsIgnoreCase(aiProperties.getCv().getFallbackProvider())) {
+                return resolveGeminiModelName();
+            }
+            return "stub";
         }
         return "stub";
+    }
+
+    private String resolveGeminiModelName() {
+        String model = aiProperties.getGemini().getModel();
+        return (model == null || model.isBlank()) ? "gemini-3.5-flash-lite" : model.trim();
     }
 
     private static String resolveEquipmentName(EquipmentRental rental, Long rentalId) {

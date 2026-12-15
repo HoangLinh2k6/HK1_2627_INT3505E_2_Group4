@@ -1,0 +1,14 @@
+{
+  "model_name": "cv-u2net-siamese-v1",
+  "class_names": [
+    "INTACT",
+    "MINOR_WEAR",
+    "DAMAGED",
+    "SEVERE_DAMAGE"
+  ],
+  "val_acc": 0.6042,
+  "val_mae_score": 15.37,
+  "device": "cuda",
+  "epochs": 5,
+  "onnx_size_bytes": 6180939
+}

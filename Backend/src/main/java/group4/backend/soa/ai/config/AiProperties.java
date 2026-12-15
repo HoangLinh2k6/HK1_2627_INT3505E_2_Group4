@@ -1,5 +1,6 @@
 package group4.backend.soa.ai.config;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class AiProperties {
     private String provider = "stub";
     private Gemini gemini = new Gemini();
+    private Cv cv = new Cv();
 
     public String getProvider() {
         return provider;
@@ -23,6 +25,14 @@ public class AiProperties {
 
     public void setGemini(Gemini gemini) {
         this.gemini = gemini != null ? gemini : new Gemini();
+    }
+
+    public Cv getCv() {
+        return cv;
+    }
+
+    public void setCv(Cv cv) {
+        this.cv = cv != null ? cv : new Cv();
     }
 
     public static class Gemini {
@@ -80,6 +90,54 @@ public class AiProperties {
                     .map(String::trim)
                     .filter(key -> !key.isEmpty())
                     .toList();
+        }
+    }
+
+    public static class Cv {
+        private String baseUrl = "http://127.0.0.1:8001";
+        private int timeoutSeconds = 5;
+        private BigDecimal confidenceThreshold = new BigDecimal("0.75");
+        private String apiKey = "";
+        private String fallbackProvider = "live";
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public int getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+
+        public void setTimeoutSeconds(int timeoutSeconds) {
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        public BigDecimal getConfidenceThreshold() {
+            return confidenceThreshold;
+        }
+
+        public void setConfidenceThreshold(BigDecimal confidenceThreshold) {
+            this.confidenceThreshold = confidenceThreshold != null ? confidenceThreshold : new BigDecimal("0.75");
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getFallbackProvider() {
+            return fallbackProvider;
+        }
+
+        public void setFallbackProvider(String fallbackProvider) {
+            this.fallbackProvider = fallbackProvider;
         }
     }
 }
