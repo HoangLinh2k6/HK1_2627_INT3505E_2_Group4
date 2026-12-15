@@ -132,6 +132,7 @@ public class CvDamageClient {
         int safeTimeout = Math.max(1, timeoutSeconds);
         Duration timeout = Duration.ofSeconds(safeTimeout);
         HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(timeout)
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);

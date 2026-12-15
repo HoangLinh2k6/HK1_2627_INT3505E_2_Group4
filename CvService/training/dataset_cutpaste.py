@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import math
 import random
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
@@ -11,11 +13,21 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
+from app.config import get_settings
 from app.segmenter import ForegroundSegmenter, NEUTRAL_GRAY_RGB, letterbox_square
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+@dataclass(frozen=True)
+class LoadedDataset:
+    items: list[tuple[np.ndarray, np.ndarray]]
+    paths: list[Path]
+    num_raw_images: int
+    num_segmented_images: int
+    num_dropped_fallback: int
 
 
 def _to_tensor(rgb_image: np.ndarray, size: int = 224) -> torch.Tensor:
@@ -53,12 +65,10 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
     cy = size // 2 + rng.randint(-10, 10)
 
     if shape_type == 0:
-        # Badminton / tennis / pickleball racket with string mesh and handle
         head_cy = cy - 26
         axes = (rng.randint(36, 48), rng.randint(48, 60))
         cv2.ellipse(img, (cx, head_cy), axes, 0, 0, 360, primary, -1)
         cv2.ellipse(mask, (cx, head_cy), axes, 0, 0, 360, 1, -1)
-        # Inner string bed + grid
         inner_axes = (max(10, axes[0] - 8), max(12, axes[1] - 8))
         cv2.ellipse(img, (cx, head_cy), inner_axes, 0, 0, 360, (220, 220, 215), -1)
         for gx in range(cx - inner_axes[0], cx + inner_axes[0], 9):
@@ -66,7 +76,6 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
         for gy in range(head_cy - inner_axes[1], head_cy + inner_axes[1], 9):
             cv2.line(img, (cx - inner_axes[0], gy), (cx + inner_axes[0], gy), (90, 90, 95), 1)
         cv2.ellipse(img, (cx, head_cy), axes, 0, 0, 360, primary, 8)
-        # Shaft & handle
         shaft_top = head_cy + axes[1] - 4
         cv2.rectangle(img, (cx - 5, shaft_top), (cx + 5, shaft_top + 36), secondary, -1)
         cv2.rectangle(mask, (cx - 5, shaft_top), (cx + 5, shaft_top + 36), 1, -1)
@@ -74,7 +83,6 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
         cv2.rectangle(mask, (cx - 10, shaft_top + 30), (cx + 10, min(size - 8, shaft_top + 78)), 1, -1)
 
     elif shape_type == 1:
-        # Sports ball with panels / seams
         radius = rng.randint(52, 68)
         cv2.circle(img, (cx, cy), radius, primary, -1)
         cv2.circle(mask, (cx, cy), radius, 1, -1)
@@ -83,7 +91,6 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
         cv2.circle(img, (cx - radius // 3, cy - radius // 3), radius // 5, (240, 240, 240), -1)
 
     elif shape_type == 2:
-        # Shoe / protective pad contour
         pts = np.array(
             [
                 [cx - 68, cy + 28],
@@ -104,7 +111,6 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
             cv2.line(img, (lx, cy - 18), (lx + 8, cy - 4), accent, 3)
 
     else:
-        # Cylindrical tube / shuttlecock canister / grip roll
         w_half = rng.randint(24, 34)
         h_half = rng.randint(60, 74)
         cv2.rectangle(img, (cx - w_half, cy - h_half), (cx + w_half, cy + h_half), primary, -1)
@@ -113,11 +119,9 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
         cv2.ellipse(mask, (cx, cy - h_half), (w_half, 10), 0, 0, 360, 1, -1)
         cv2.ellipse(img, (cx, cy + h_half), (w_half, 10), 0, 0, 360, secondary, -1)
         cv2.ellipse(mask, (cx, cy + h_half), (w_half, 10), 0, 0, 360, 1, -1)
-        # Decorative label bands
         cv2.rectangle(img, (cx - w_half, cy - 22), (cx + w_half, cy + 16), accent, -1)
         cv2.line(img, (cx - w_half, cy - 5), (cx + w_half, cy - 5), (240, 240, 240), 4)
 
-    # Mild texture inside object only
     noise = np.random.RandomState(index + 77).randint(-8, 9, size=img.shape, dtype=np.int16)
     textured = np.clip(img.astype(np.int16) + noise, 0, 255).astype(np.uint8)
     bg = np.full_like(img, NEUTRAL_GRAY_RGB)
@@ -126,12 +130,12 @@ def generate_synthetic_equipment_image(index: int, size: int = 224) -> tuple[np.
 
 
 def _augment_benign(rgb: np.ndarray, mask: np.ndarray, rng: random.Random) -> tuple[np.ndarray, np.ndarray]:
-    """Benign check-out variation: rotation +-18 deg, mild brightness/contrast, small shift, keeping neutral gray bg."""
+    """Benign check-out variation: rotation +-18 deg, brightness/contrast jitter, small shift, keeping neutral gray bg."""
     h, w = rgb.shape[:2]
     angle = rng.uniform(-18.0, 18.0)
     tx = rng.uniform(-0.04 * w, 0.04 * w)
     ty = rng.uniform(-0.04 * h, 0.04 * h)
-    mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), angle, rng.uniform(0.95, 1.05))
+    mat = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), angle, rng.uniform(0.94, 1.06))
     mat[0, 2] += tx
     mat[1, 2] += ty
 
@@ -142,9 +146,9 @@ def _augment_benign(rgb: np.ndarray, mask: np.ndarray, rng: random.Random) -> tu
         mask, mat, (w, h), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0
     )
 
-    # Mild brightness/contrast jitter on foreground only
-    alpha = rng.uniform(0.90, 1.10)
-    beta = rng.uniform(-12.0, 12.0)
+    # Lighting/exposure jitter on foreground only (covers +-18% brightness variation)
+    alpha = rng.uniform(0.82, 1.22)
+    beta = rng.uniform(-18.0, 18.0)
     adjusted = np.clip(warped_img.astype(np.float32) * alpha + beta, 0, 255).astype(np.uint8)
     bg = np.full_like(warped_img, NEUTRAL_GRAY_RGB)
     out_img = np.where(warped_mask[:, :, None] > 0, adjusted, bg)
@@ -166,7 +170,7 @@ def _apply_damage_inside_mask(rgb: np.ndarray, mask: np.ndarray, severity_class:
         for _ in range(num_strokes):
             idx = rng.randrange(0, ys.size)
             cy, cx = int(ys[idx]), int(xs[idx])
-            length = rng.randint(18, 52) if severity_class >= 2 else rng.randint(10, 28)
+            length = rng.randint(18, 52) if severity_class >= 2 else rng.randint(12, 30)
             angle = rng.uniform(0, 2 * math.pi)
             pts = [(cx, cy)]
             for step in range(1, 5):
@@ -192,16 +196,15 @@ def _apply_damage_inside_mask(rgb: np.ndarray, mask: np.ndarray, severity_class:
         patch = out[sy : sy + ph, sx : sx + pw].copy()
         patch = cv2.rotate(patch, rng.choice([cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE]))
         if darken:
-            patch = np.clip(patch.astype(np.float32) * rng.uniform(0.35, 0.65), 0, 255).astype(np.uint8)
+            patch = np.clip(patch.astype(np.float32) * rng.uniform(0.30, 0.60), 0, 255).astype(np.uint8)
         else:
-            patch = np.clip(patch.astype(np.float32) * rng.uniform(0.70, 1.35) + rng.uniform(-25, 25), 0, 255).astype(np.uint8)
+            patch = np.clip(patch.astype(np.float32) * rng.uniform(0.65, 1.35) + rng.uniform(-25, 25), 0, 255).astype(np.uint8)
 
         idx_dst = rng.randrange(0, ys.size)
         dy = max(y_min, min(y_max - ph, int(ys[idx_dst]) - ph // 2))
         dx = max(x_min, min(x_max - pw, int(xs[idx_dst]) - pw // 2))
 
         sub_mask = mask[dy : dy + ph, dx : dx + pw] > 0
-        # Resize patch if rotated dimensions swapped
         if patch.shape[:2] != (ph, pw):
             patch = cv2.resize(patch, (pw, ph), interpolation=cv2.INTER_LINEAR)
         region = out[dy : dy + ph, dx : dx + pw]
@@ -209,17 +212,14 @@ def _apply_damage_inside_mask(rgb: np.ndarray, mask: np.ndarray, severity_class:
         out[dy : dy + ph, dx : dx + pw] = region
 
     if severity_class == 1:
-        # MINOR_WEAR: 1-2 thin scratches or 1 small CutPaste patch (6-10% area)
         if rng.random() < 0.55:
-            _draw_crack(num_strokes=rng.randint(1, 2), thickness=2, dark_val=rng.randint(45, 95))
+            _draw_crack(num_strokes=rng.randint(1, 2), thickness=2, dark_val=rng.randint(35, 90))
         else:
             _apply_cutpaste(0.06, 0.11, darken=False)
     elif severity_class == 2:
-        # DAMAGED: deeper cracks + medium CutPaste patch (10-18% area)
         _draw_crack(num_strokes=rng.randint(2, 3), thickness=3, dark_val=rng.randint(15, 55))
         _apply_cutpaste(0.10, 0.18, darken=True)
     elif severity_class == 3:
-        # SEVERE_DAMAGE: heavy cracks/tears + large deformation patch (18-30% area)
         _draw_crack(num_strokes=rng.randint(3, 5), thickness=4, dark_val=rng.randint(5, 35))
         _apply_cutpaste(0.18, 0.30, darken=True)
 
@@ -229,7 +229,6 @@ def _apply_damage_inside_mask(rgb: np.ndarray, mask: np.ndarray, severity_class:
 class CutPasteSiameseDataset(Dataset):
     """Generates balanced (CHECK_IN, CHECK_OUT) pairs on neutral gray RGB(128,128,128) across 4 damage classes."""
 
-    # Score targets normalized to [0, 1] matching INTACT, MINOR_WEAR, DAMAGED, SEVERE_DAMAGE
     SCORE_RANGES: dict[int, tuple[float, float]] = {
         0: (0.02, 0.12),
         1: (0.24, 0.44),
@@ -254,7 +253,7 @@ class CutPasteSiameseDataset(Dataset):
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         img_idx = idx // self.pairs_per_image
-        label = idx % 4  # Strictly balanced across 4 classes
+        label = idx % 4
         rng = random.Random(self.seed + idx) if self.deterministic else random.Random()
 
         base_rgb, base_mask = self.base_items[img_idx]
@@ -279,26 +278,97 @@ def load_base_images_from_dir(
     data_dir: Path,
     pre_segment: bool = False,
     segmenter: ForegroundSegmenter | None = None,
+    cache_dir: Path | None = None,
     size: int = 224,
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    paths = sorted(p for p in data_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
-    if not paths:
+) -> LoadedDataset:
+    raw_paths = sorted(p for p in data_dir.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
+    if not raw_paths:
         raise ValueError(f"No image files found in {data_dir}")
 
-    seg = segmenter or (ForegroundSegmenter() if pre_segment else None)
+    num_raw = len(raw_paths)
     items: list[tuple[np.ndarray, np.ndarray]] = []
-    for path in paths:
-        with Image.open(path) as pil_img:
-            rgb = np.asarray(pil_img.convert("RGB"), dtype=np.uint8)
-        if pre_segment and seg is not None:
-            seg_res = seg.segment(rgb)
-            rgb = seg_res.image_rgb
-        else:
+    kept_paths: list[Path] = []
+    dropped_fallback = 0
+
+    if pre_segment:
+        seg_cache_dir = cache_dir if cache_dir is not None else (data_dir.parent / "segmented")
+        seg_cache_dir.mkdir(parents=True, exist_ok=True)
+        failed_manifest = seg_cache_dir / "_failed_fallback.json"
+        failed_names: set[str] = set()
+        if failed_manifest.is_file():
+            try:
+                failed_names = set(json.loads(failed_manifest.read_text(encoding="utf-8")))
+            except Exception:
+                failed_names = set()
+
+        settings = get_settings()
+        seg = segmenter or ForegroundSegmenter(
+            model_name=settings.rembg_model,
+            u2net_home=settings.u2net_home,
+        )
+
+        newly_processed = 0
+        cache_hits = 0
+
+        for idx, path in enumerate(raw_paths, start=1):
+            cached_file = seg_cache_dir / f"{path.stem}.png"
+            if cached_file.is_file():
+                with Image.open(cached_file) as pil_cached:
+                    rgb = np.asarray(pil_cached.convert("RGB"), dtype=np.uint8)
+                if rgb.shape[:2] != (size, size):
+                    rgb = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
+                items.append((rgb, _estimate_object_mask(rgb)))
+                kept_paths.append(cached_file)
+                cache_hits += 1
+                continue
+
+            if path.name in failed_names:
+                dropped_fallback += 1
+                continue
+
+            try:
+                with Image.open(path) as pil_img:
+                    rgb_orig = np.asarray(pil_img.convert("RGB"), dtype=np.uint8)
+            except Exception:
+                failed_names.add(path.name)
+                dropped_fallback += 1
+                continue
+
+            seg_res = seg.segment(rgb_orig)
+            newly_processed += 1
+            if seg_res.fallback_used:
+                failed_names.add(path.name)
+                dropped_fallback += 1
+            else:
+                rgb_resized = cv2.resize(seg_res.image_rgb, (size, size), interpolation=cv2.INTER_AREA)
+                Image.fromarray(rgb_resized, mode="RGB").save(cached_file, format="PNG")
+                items.append((rgb_resized, _estimate_object_mask(rgb_resized)))
+                kept_paths.append(cached_file)
+
+            if idx % 100 == 0 or idx == num_raw:
+                failed_manifest.write_text(json.dumps(sorted(failed_names), indent=2), encoding="utf-8")
+                print(
+                    f"[pre_segment] {idx}/{num_raw} processed (kept={len(items)}, dropped_fallback={dropped_fallback}, cache_hits={cache_hits})",
+                    flush=True,
+                )
+
+        failed_manifest.write_text(json.dumps(sorted(failed_names), indent=2), encoding="utf-8")
+    else:
+        for path in raw_paths:
+            with Image.open(path) as pil_img:
+                rgb = np.asarray(pil_img.convert("RGB"), dtype=np.uint8)
             rgb = letterbox_square(rgb, NEUTRAL_GRAY_RGB)
-        rgb = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
-        mask = _estimate_object_mask(rgb)
-        items.append((rgb, mask))
-    return items
+            rgb = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
+            items.append((rgb, _estimate_object_mask(rgb)))
+            kept_paths.append(path)
+
+    return LoadedDataset(
+        items=items,
+        paths=kept_paths,
+        num_raw_images=num_raw,
+        num_segmented_images=len(items),
+        num_dropped_fallback=dropped_fallback,
+    )
 
 
 def build_synthetic_base_images(num_samples: int = 240, size: int = 224) -> list[tuple[np.ndarray, np.ndarray]]:

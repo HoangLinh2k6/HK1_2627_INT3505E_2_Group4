@@ -1,14 +1,26 @@
 {
   "model_name": "cv-u2net-siamese-v1",
+  "dataset_source": "real_sports_equipment",
+  "num_raw_images": 1090,
+  "num_segmented_images": 1074,
+  "best_epoch": 16,
+  "epochs": 25,
+  "val_acc": 0.7639,
+  "val_mae_score": 9.91,
+  "best_val_loss": 0.5389,
+  "device": "cuda",
+  "classes": [
+    "INTACT",
+    "MINOR_WEAR",
+    "DAMAGED",
+    "SEVERE_DAMAGE"
+  ],
   "class_names": [
     "INTACT",
     "MINOR_WEAR",
     "DAMAGED",
     "SEVERE_DAMAGE"
   ],
-  "val_acc": 0.6042,
-  "val_mae_score": 15.37,
-  "device": "cuda",
-  "epochs": 5,
-  "onnx_size_bytes": 6180939
+  "onnx_size_bytes": 6180939,
+  "train_time_seconds": 1340.78
 }
