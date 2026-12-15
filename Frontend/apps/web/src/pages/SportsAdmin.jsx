@@ -3,6 +3,7 @@ import { sportApi, ownerRequestApi } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import { useResource } from '../hooks/useResource';
 import { Button, Field, Modal, Loading, ErrorBox, EmptyState } from '../components/ui';
+import { clockTime, displayDate } from '../../../../packages/shared/time';
 export default function SportsAdmin() {
   const { user, openLogin } = useAuth();
   const [tab, setTab] = useState('sports');
@@ -96,24 +97,88 @@ function OwnerRequestsAdmin() {
       ) : items.length === 0 ? (
         <EmptyState title="Không có yêu cầu nâng quyền nào" />
       ) : (
-        <div className="review-grid">
+        <div className="owner-requests-grid">
           {items.map((req) => (
-            <article className="surface form-stack" key={req.id}>
+            <article className="surface form-stack owner-request-card" key={req.id}>
               <div className="section-heading">
                 <h2>{req.businessName}</h2>
-                <span className="tiny-badge">{req.status}</span>
+                <div className="button-row">
+                  <span className={`tiny-badge ${req.kycComplete ? 'kyc-ok' : 'kyc-missing'}`}>
+                    {req.kycComplete ? 'Đủ hồ sơ KYC' : 'Thiếu hồ sơ KYC'}
+                  </span>
+                  <span className="tiny-badge">{req.status}</span>
+                </div>
               </div>
-              <p>
-                <strong>Người gửi:</strong> {req.userFullName} ({req.userEmail}) — SĐT: {req.phone}
-              </p>
-              {req.note && <p className="muted">Mô tả: {req.note}</p>}
-              {req.reviewNote && <p className="muted">Ghi chú duyệt: {req.reviewNote}</p>}
+
+              <dl className="kyc-detail-grid">
+                <div>
+                  <dt>Họ tên người gửi</dt>
+                  <dd>{req.applicantFullName || req.userFullName || '—'}</dd>
+                </div>
+                <div>
+                  <dt>Email tài khoản</dt>
+                  <dd>{req.applicantEmail || req.userEmail || '—'}</dd>
+                </div>
+                <div>
+                  <dt>SĐT tài khoản</dt>
+                  <dd>{req.applicantPhone || '—'}</dd>
+                </div>
+                <div>
+                  <dt>SĐT liên hệ cơ sở</dt>
+                  <dd>{req.phone || '—'}</dd>
+                </div>
+                <div>
+                  <dt>Số CCCD (12 số)</dt>
+                  <dd className="mono">{req.idCardNumber || req.idCardNumberMasked || 'Chưa cung cấp'}</dd>
+                </div>
+                <div>
+                  <dt>Số GPKD / Mã số thuế</dt>
+                  <dd className="mono">{req.businessLicenseNumber || 'Chưa cung cấp'}</dd>
+                </div>
+                <div>
+                  <dt>Số GCN đủ ĐK KD thể thao</dt>
+                  <dd className="mono">{req.sportsLicenseNumber || 'Không có'}</dd>
+                </div>
+                <div>
+                  <dt>Tên ngân hàng</dt>
+                  <dd>{req.bankName || 'Chưa cung cấp'}</dd>
+                </div>
+                <div>
+                  <dt>Số tài khoản</dt>
+                  <dd className="mono">
+                    {req.bankAccountNumber || req.bankAccountNumberMasked || 'Chưa cung cấp'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Tên chủ tài khoản</dt>
+                  <dd>{req.bankAccountHolder || 'Chưa cung cấp'}</dd>
+                </div>
+              </dl>
+
+              {req.note && (
+                <p className="muted">
+                  <strong>Mô tả cơ sở:</strong> {req.note}
+                </p>
+              )}
+              {req.reviewNote && (
+                <p className="muted">
+                  <strong>Ghi chú duyệt:</strong> {req.reviewNote}
+                </p>
+              )}
+              {req.createdAt && (
+                <small className="muted">
+                  Gửi lúc {clockTime(req.createdAt)} ngày {displayDate(req.createdAt)}
+                  {req.reviewedAt
+                    ? ` · Duyệt lúc ${clockTime(req.reviewedAt)} ngày ${displayDate(req.reviewedAt)}`
+                    : ''}
+                </small>
+              )}
               {req.status === 'PENDING' && (
                 <>
                   <Field label="Ghi chú duyệt (tùy chọn)">
                     <input
                       maxLength={500}
-                      placeholder="VD: Đã xác minh thông tin cơ sở"
+                      placeholder="VD: Đã xác minh thông tin cơ sở và hồ sơ KYC"
                       value={notes[req.id] || ''}
                       onChange={(e) => setNotes((prev) => ({ ...prev, [req.id]: e.target.value }))}
                     />

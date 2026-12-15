@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Building2, ArrowLeft, CalendarDays } from 'lucide-react';
+import { Plus, Pencil, Trash2, Building2, ArrowLeft, CalendarDays, MapPin } from 'lucide-react';
 import { venueApi, courtApi, sportApi, bookingApi } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import { useResource } from '../hooks/useResource';
@@ -84,6 +84,10 @@ function VenueList() {
               <p>{v.address}</p>
               <small>
                 {v.city} · {v.openTime}–{v.closeTime}
+                {v.depositPercent > 0 ? ` · Cọc ${v.depositPercent}%` : ''}
+                {v.latitude != null && v.longitude != null
+                  ? ` · GPS ${Number(v.latitude).toFixed(4)}, ${Number(v.longitude).toFixed(4)}`
+                  : ''}
               </small>
               <div className="venue-types">
                 {v.courtTypes.map((t) => (
@@ -480,17 +484,57 @@ function VenueForm({ venue: v, onClose, onSaved }) {
     status: v.status || 'active',
     amenities: v.amenities || ['parking', 'lights'],
     imageKey: v.imageKey || 'pitch-1',
+    latitude: v.latitude != null ? String(v.latitude) : '',
+    longitude: v.longitude != null ? String(v.longitude) : '',
+    depositPercent: v.depositPercent != null ? String(v.depositPercent) : '0',
+    cancellationPolicy: v.cancellationPolicy || '',
   });
   const [error, setError] = useState(null),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [locating, setLocating] = useState(false);
   const change = (k, val) => setForm((f) => ({ ...f, [k]: val }));
+
+  function detectLocation() {
+    if (!navigator.geolocation) {
+      setError({ message: 'Trình duyệt không hỗ trợ lấy tọa độ GPS.' });
+      return;
+    }
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((f) => ({
+          ...f,
+          latitude: Number(pos.coords.latitude.toFixed(6)).toString(),
+          longitude: Number(pos.coords.longitude.toFixed(6)).toString(),
+        }));
+        setLocating(false);
+      },
+      () => {
+        setError({ message: 'Không thể lấy tọa độ GPS hiện tại. Bạn có thể nhập tay vĩ độ/kinh độ.' });
+        setLocating(false);
+      },
+      { timeout: 10000 },
+    );
+  }
+
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      if (v.id) await venueApi.update(v.id, form, `"${v.version}"`);
-      else await venueApi.create(form);
+      const lat = form.latitude === '' ? null : Number(form.latitude);
+      const lng = form.longitude === '' ? null : Number(form.longitude);
+      const deposit = form.depositPercent === '' ? 0 : Math.trunc(Number(form.depositPercent));
+      const payload = {
+        ...form,
+        latitude: Number.isFinite(lat) ? lat : null,
+        longitude: Number.isFinite(lng) ? lng : null,
+        depositPercent: Number.isFinite(deposit) ? deposit : 0,
+        cancellationPolicy: form.cancellationPolicy.trim(),
+      };
+      if (v.id) await venueApi.update(v.id, payload, `"${v.version}"`);
+      else await venueApi.create(payload);
       onSaved();
     } catch (e) {
       setError(e);
@@ -531,6 +575,42 @@ function VenueForm({ venue: v, onClose, onSaved }) {
             onChange={(e) => change('address', e.target.value)}
           />
         </Field>
+        <div className="venue-geo-heading">
+          <span>Tọa độ bản đồ (tùy chọn)</span>
+          <button
+            type="button"
+            className="text-button"
+            disabled={locating || busy}
+            onClick={detectLocation}
+          >
+            <MapPin size={14} aria-hidden="true" />{' '}
+            {locating ? 'Đang lấy tọa độ…' : 'Lấy tọa độ hiện tại'}
+          </button>
+        </div>
+        <div className="form-columns">
+          <Field label="Vĩ độ (Latitude, -90 đến 90)">
+            <input
+              type="number"
+              step="any"
+              min={-90}
+              max={90}
+              placeholder="VD: 21.028511"
+              value={form.latitude}
+              onChange={(e) => change('latitude', e.target.value)}
+            />
+          </Field>
+          <Field label="Kinh độ (Longitude, -180 đến 180)">
+            <input
+              type="number"
+              step="any"
+              min={-180}
+              max={180}
+              placeholder="VD: 105.804817"
+              value={form.longitude}
+              onChange={(e) => change('longitude', e.target.value)}
+            />
+          </Field>
+        </div>
         <div className="form-columns">
           <Field label="Giờ mở cửa">
             <input
@@ -552,6 +632,26 @@ function VenueForm({ venue: v, onClose, onSaved }) {
           </Field>
         </div>
         <small className="muted">Giờ Việt Nam, mở/đóng cùng ngày, bước 30 phút.</small>
+        <Field label="Tỷ lệ đặt cọc (%, từ 0 đến 100)">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={1}
+            placeholder="VD: 30 (nhập 0 nếu không yêu cầu cọc)"
+            value={form.depositPercent}
+            onChange={(e) => change('depositPercent', e.target.value)}
+          />
+        </Field>
+        <Field label="Chính sách đặt / hủy sân (tùy chọn)">
+          <textarea
+            rows={3}
+            maxLength={1000}
+            placeholder="VD: Đặt cọc 30% khi xác nhận lịch. Hủy trước 2 giờ hoàn 100% cọc; hủy sát giờ không hoàn cọc."
+            value={form.cancellationPolicy}
+            onChange={(e) => change('cancellationPolicy', e.target.value)}
+          />
+        </Field>
         <Field label="Giới thiệu">
           <textarea
             required

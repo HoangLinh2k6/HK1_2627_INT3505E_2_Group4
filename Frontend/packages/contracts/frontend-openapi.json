@@ -5615,6 +5615,37 @@
               ]
             },
             "uniqueItems": true
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -180,
+            "maximum": 180
+          },
+          "depositPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cancellationPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
           }
         },
         "required": [
@@ -5707,6 +5738,37 @@
               ]
             },
             "uniqueItems": true
+          },
+          "latitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -180,
+            "maximum": 180
+          },
+          "depositPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "cancellationPolicy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
           },
           "version": {
             "type": "integer",

@@ -43,6 +43,13 @@ const venueInput = {
     uniqueItems: true,
   },
 };
+const venueOptionalMetadata = {
+  latitude: { type: ['number', 'null'], minimum: -90, maximum: 90 },
+  longitude: { type: ['number', 'null'], minimum: -180, maximum: 180 },
+  depositPercent: { type: ['integer', 'null'], minimum: 0, maximum: 100 },
+  cancellationPolicy: { type: ['string', 'null'], maxLength: 1000 },
+};
+const venueRequiredKeys = Object.keys(venueInput);
 const courtInput = {
   name: str({ minLength: 3, maxLength: 100 }),
   sportTypeId: id,
@@ -76,24 +83,40 @@ const schemas = {
   }),
   SportType: obj({ id, name: str({ minLength: 2, maxLength: 80 }) }),
   SportInput: obj({ name: str({ minLength: 2, maxLength: 80 }) }),
-  VenueInput: obj(venueInput),
-  Venue: obj({
-    id,
-    ownerId: id,
-    ...venueInput,
-    version: number(1),
-    createdAt: dateTime,
-    updatedAt: dateTime,
-    courtCount: number(),
-    courtTypes: arr(obj({ sportTypeId: id, sportName: str(), teamSize, count: number(1) })),
-    minPrice: {
-      type: ['integer', 'null'],
-      minimum: 0,
-      description: 'Across ALL active courts, independently of search filters.',
+  VenueInput: obj({ ...venueInput, ...venueOptionalMetadata }, venueRequiredKeys),
+  Venue: obj(
+    {
+      id,
+      ownerId: id,
+      ...venueInput,
+      ...venueOptionalMetadata,
+      version: number(1),
+      createdAt: dateTime,
+      updatedAt: dateTime,
+      courtCount: number(),
+      courtTypes: arr(obj({ sportTypeId: id, sportName: str(), teamSize, count: number(1) })),
+      minPrice: {
+        type: ['integer', 'null'],
+        minimum: 0,
+        description: 'Across ALL active courts, independently of search filters.',
+      },
+      rating: { type: 'number', minimum: 0, maximum: 5 },
+      reviewCount: number(),
     },
-    rating: { type: 'number', minimum: 0, maximum: 5 },
-    reviewCount: number(),
-  }),
+    [
+      'id',
+      'ownerId',
+      ...venueRequiredKeys,
+      'version',
+      'createdAt',
+      'updatedAt',
+      'courtCount',
+      'courtTypes',
+      'minPrice',
+      'rating',
+      'reviewCount',
+    ],
+  ),
   CourtInput: obj(courtInput),
   Court: obj({
     id,

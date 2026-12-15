@@ -14,6 +14,7 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
     addonOrders = new Map(),
     rentalPhotos = new Map(),
     damageAssessments = new Map();
+  const ownerRequests = [];
   let addonSeq = 1;
   const ensureVenueAddons = (venueId) => {
     if (addonServices.has(venueId)) return addonServices.get(venueId);
@@ -265,6 +266,10 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
     'status',
     'amenities',
     'imageKey',
+    'latitude',
+    'longitude',
+    'depositPercent',
+    'cancellationPolicy',
   ];
   const courtFields = [
     'name',
@@ -286,7 +291,15 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
       b.openTime >= b.closeTime ||
       b.closeTime > '23:30' ||
       b.timezone !== 'Asia/Ho_Chi_Minh' ||
-      !['active', 'inactive'].includes(b.status)
+      !['active', 'inactive'].includes(b.status) ||
+      (b.latitude != null &&
+        (typeof b.latitude !== 'number' || Number.isNaN(b.latitude) || b.latitude < -90 || b.latitude > 90)) ||
+      (b.longitude != null &&
+        (typeof b.longitude !== 'number' || Number.isNaN(b.longitude) || b.longitude < -180 || b.longitude > 180)) ||
+      (b.depositPercent != null &&
+        (!Number.isInteger(b.depositPercent) || b.depositPercent < 0 || b.depositPercent > 100)) ||
+      (b.cancellationPolicy != null &&
+        (typeof b.cancellationPolicy !== 'string' || b.cancellationPolicy.trim().length > 1000))
     )
       fail(
         422,
@@ -1159,6 +1172,108 @@ export function createMockTransport({ now = () => Date.now() } = {}) {
           };
           damageAssessments.set(rid, created);
           return single(created);
+        }
+      }
+      if (p[0] === 'owner-requests') {
+        const maskTrailingFour = (val) => {
+          if (!val) return null;
+          const s = String(val).trim();
+          if (!s) return null;
+          return s.length <= 4 ? '*'.repeat(s.length) : '*'.repeat(s.length - 4) + s.slice(-4);
+        };
+        const formatReq = (req, forAdmin) => {
+          const u = state.users.find((x) => x.id === req.userId);
+          return {
+            id: req.id,
+            userId: req.userId,
+            userEmail: u?.email || '',
+            userFullName: u?.fullName || '',
+            userRole: u?.role || 'CUSTOMER',
+            applicantFullName: u?.fullName || '',
+            applicantEmail: u?.email || '',
+            applicantPhone: u?.phone || '',
+            businessName: req.businessName,
+            phone: req.phone,
+            note: req.note,
+            businessLicenseNumber: req.businessLicenseNumber,
+            sportsLicenseNumber: req.sportsLicenseNumber,
+            bankName: req.bankName,
+            bankAccountHolder: req.bankAccountHolder,
+            kycComplete: Boolean(
+              req.idCardNumber &&
+                req.businessLicenseNumber &&
+                req.bankName &&
+                req.bankAccountNumber &&
+                req.bankAccountHolder,
+            ),
+            idCardNumberMasked: maskTrailingFour(req.idCardNumber),
+            bankAccountNumberMasked: maskTrailingFour(req.bankAccountNumber),
+            ...(forAdmin
+              ? { idCardNumber: req.idCardNumber, bankAccountNumber: req.bankAccountNumber }
+              : {}),
+            status: req.status,
+            reviewedBy: req.reviewedBy,
+            reviewNote: req.reviewNote,
+            createdAt: req.createdAt,
+            reviewedAt: req.reviewedAt,
+          };
+        };
+        if (p.length === 1 && method === 'POST') {
+          const me = required();
+          if (me.role !== 'CUSTOMER') {
+            fail(409, 'ALREADY_PRIVILEGED_ROLE', 'Chỉ tài khoản khách hàng mới có thể gửi yêu cầu nâng quyền.');
+          }
+          if (ownerRequests.some((r) => r.userId === me.id && r.status === 'PENDING')) {
+            fail(409, 'OWNER_REQUEST_ALREADY_PENDING', 'Bạn đã có yêu cầu đang chờ duyệt.');
+          }
+          const clean = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+          const item = {
+            id: id(),
+            userId: me.id,
+            businessName: String(body?.businessName || '').trim(),
+            phone: String(body?.phone || '').trim(),
+            note: clean(body?.note),
+            idCardNumber: clean(body?.idCardNumber),
+            businessLicenseNumber: clean(body?.businessLicenseNumber),
+            sportsLicenseNumber: clean(body?.sportsLicenseNumber),
+            bankName: clean(body?.bankName),
+            bankAccountNumber: clean(body?.bankAccountNumber),
+            bankAccountHolder: clean(body?.bankAccountHolder),
+            status: 'PENDING',
+            reviewedBy: null,
+            reviewNote: null,
+            createdAt: stamp(),
+            reviewedAt: null,
+          };
+          ownerRequests.unshift(item);
+          return single(formatReq(item, false), 201);
+        }
+        if (p.length === 2 && p[1] === 'me' && method === 'GET') {
+          const me = required();
+          return response({
+            data: ownerRequests.filter((r) => r.userId === me.id).map((r) => formatReq(r, false)),
+          });
+        }
+        if (p.length === 1 && method === 'GET') {
+          role(required(), 'ADMIN');
+          const st = url.searchParams.get('status');
+          const rows = st ? ownerRequests.filter((r) => r.status === st) : ownerRequests;
+          return response({ data: rows.map((r) => formatReq(r, true)) });
+        }
+        if (p.length === 3 && (p[2] === 'approve' || p[2] === 'reject') && method === 'POST') {
+          const me = required();
+          role(me, 'ADMIN');
+          const req = found(ownerRequests, p[1], 'yêu cầu nâng quyền');
+          if (req.status !== 'PENDING') fail(409, 'OWNER_REQUEST_NOT_PENDING', 'Yêu cầu không còn ở trạng thái chờ duyệt.');
+          req.status = p[2] === 'approve' ? 'APPROVED' : 'REJECTED';
+          req.reviewedBy = me.id;
+          req.reviewNote = body?.reviewNote ? String(body.reviewNote).trim() : null;
+          req.reviewedAt = stamp();
+          if (p[2] === 'approve') {
+            const u = state.users.find((x) => x.id === req.userId);
+            if (u && u.role === 'CUSTOMER') u.role = 'OWNER';
+          }
+          return single(formatReq(req, true));
         }
       }
       fail(404, 'NOT_MOCKED', 'Chưa có fixture cho endpoint này.');

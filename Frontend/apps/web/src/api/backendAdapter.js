@@ -378,6 +378,19 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
           ? v.amenities
           : saved.amenities || ['parking', 'lights', 'water'],
       imageKey: v.imageKey || saved.imageKey || defaultImageKey(id),
+      latitude:
+        v.latitude != null && v.latitude !== '' && Number.isFinite(Number(v.latitude))
+          ? Number(v.latitude)
+          : null,
+      longitude:
+        v.longitude != null && v.longitude !== '' && Number.isFinite(Number(v.longitude))
+          ? Number(v.longitude)
+          : null,
+      depositPercent:
+        v.depositPercent != null && v.depositPercent !== '' && Number.isFinite(Number(v.depositPercent))
+          ? Number(v.depositPercent)
+          : 0,
+      cancellationPolicy: v.cancellationPolicy ? String(v.cancellationPolicy).trim() : '',
       version: Number(saved.version || 1),
       courtCount: activeCourts.length,
       courtTypes,
@@ -1059,25 +1072,44 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
 
       // 5. Venues CRUD
       if (p[0] === 'venues' && p.length <= 2) {
-        if (method === 'POST') {
-          const payload = {
-            name: body.name,
-            address: body.address,
-            district: body.district,
-            city: body.city,
-            description: body.description,
-            openTime: toLocalTime(body.openTime),
-            closeTime: toLocalTime(body.closeTime),
-            status: body.status === 'inactive' ? 'INACTIVE' : 'ACTIVE',
-            ...(Array.isArray(body.amenities) ? { amenities: body.amenities } : {}),
-            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
+        const parseNullableNumber = (value) => {
+          if (value === null || value === undefined || value === '') return null;
+          const n = Number(value);
+          return Number.isFinite(n) ? n : null;
+        };
+        const buildVenuePayload = (input) => {
+          const lat = parseNullableNumber(input.latitude);
+          const lng = parseNullableNumber(input.longitude);
+          const dep = parseNullableNumber(input.depositPercent);
+          return {
+            name: input.name,
+            address: input.address,
+            district: input.district,
+            city: input.city,
+            description: input.description,
+            openTime: toLocalTime(input.openTime),
+            closeTime: toLocalTime(input.closeTime),
+            status: input.status === 'inactive' ? 'INACTIVE' : 'ACTIVE',
+            ...(Array.isArray(input.amenities) ? { amenities: input.amenities } : {}),
+            ...(input.imageKey ? { imageKey: input.imageKey } : {}),
+            ...(lat !== null ? { latitude: lat } : {}),
+            ...(lng !== null ? { longitude: lng } : {}),
+            ...(dep !== null ? { depositPercent: Math.trunc(dep) } : {}),
+            ...(input.cancellationPolicy !== undefined
+              ? { cancellationPolicy: String(input.cancellationPolicy ?? '').trim() }
+              : {}),
           };
+        };
+
+        if (method === 'POST') {
+          const payload = buildVenuePayload(body);
           const created = await callBackend(baseUrl, '/venues', {
             method: 'POST',
             headers: authHeaders,
             body: payload,
             signal,
           });
+          invalidateCache();
           const meta = getMeta();
           meta.venues[String(created.id)] = {
             ownerId: created.owner?.id ? String(created.owner.id) : '',
@@ -1105,24 +1137,14 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
         }
 
         if (method === 'PUT') {
-          const payload = {
-            name: body.name,
-            address: body.address,
-            district: body.district,
-            city: body.city,
-            description: body.description,
-            openTime: toLocalTime(body.openTime),
-            closeTime: toLocalTime(body.closeTime),
-            status: body.status === 'inactive' ? 'INACTIVE' : 'ACTIVE',
-            ...(Array.isArray(body.amenities) ? { amenities: body.amenities } : {}),
-            ...(body.imageKey ? { imageKey: body.imageKey } : {}),
-          };
+          const payload = buildVenuePayload(body);
           const updated = await callBackend(baseUrl, `/venues/${vid}`, {
             method: 'PUT',
             headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             body: payload,
             signal,
           });
+          invalidateCache();
           const meta = getMeta();
           const prev = meta.venues[vid] || {};
           meta.venues[vid] = {
@@ -1142,6 +1164,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             headers: buildForwardHeaders(headers, { includeIfMatch: true }),
             signal,
           });
+          invalidateCache();
           return jsonResponse(null, 204);
         }
       }
@@ -1801,14 +1824,44 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
       }
 
       if (p[0] === 'owner-requests') {
+        const normalizeOwnerRequest = (req) => {
+          if (!req || typeof req !== 'object') return req;
+          return {
+            ...req,
+            id: req.id != null ? String(req.id) : '',
+            userId: req.userId != null ? String(req.userId) : '',
+            createdAt: req.createdAt ? fromLocalDateTime(req.createdAt) : null,
+            reviewedAt: req.reviewedAt ? fromLocalDateTime(req.reviewedAt) : null,
+          };
+        };
+        const wrapOwnerRequestList = (raw) => {
+          const list = Array.isArray(raw?.data) ? raw.data : unwrapCollection(raw);
+          return { data: list.map(normalizeOwnerRequest) };
+        };
+        const wrapOwnerRequestSingle = (raw) => ({
+          data: normalizeOwnerRequest(raw?.data ?? raw),
+        });
+
         if (p.length === 1 && method === 'POST') {
+          const cleanOptional = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+          const payload = {
+            businessName: String(body?.businessName || '').trim(),
+            phone: String(body?.phone || '').trim(),
+            note: cleanOptional(body?.note),
+            idCardNumber: cleanOptional(body?.idCardNumber),
+            businessLicenseNumber: cleanOptional(body?.businessLicenseNumber),
+            sportsLicenseNumber: cleanOptional(body?.sportsLicenseNumber),
+            bankName: cleanOptional(body?.bankName),
+            bankAccountNumber: cleanOptional(body?.bankAccountNumber),
+            bankAccountHolder: cleanOptional(body?.bankAccountHolder),
+          };
           const raw = await callBackend(baseUrl, '/owner-requests', {
             method: 'POST',
             headers: authHeaders,
-            body,
+            body: payload,
             signal,
           });
-          return jsonResponse(raw, 201);
+          return jsonResponse(wrapOwnerRequestSingle(raw), 201);
         }
         if (p.length === 1 && method === 'GET') {
           const statusFilter = url.searchParams.get('status');
@@ -1817,14 +1870,14 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             headers: authHeaders,
             signal,
           });
-          return jsonResponse(raw);
+          return jsonResponse(wrapOwnerRequestList(raw));
         }
         if (p.length === 2 && p[1] === 'me' && method === 'GET') {
           const raw = await callBackend(baseUrl, '/owner-requests/me', {
             headers: authHeaders,
             signal,
           });
-          return jsonResponse(raw);
+          return jsonResponse(wrapOwnerRequestList(raw));
         }
         if (p.length === 3 && (p[2] === 'approve' || p[2] === 'reject') && method === 'POST') {
           const raw = await callBackend(baseUrl, `/owner-requests/${p[1]}/${p[2]}`, {
@@ -1833,7 +1886,7 @@ export function createBackendTransport({ fetchImpl, storage: customStorage, now 
             body: body || {},
             signal,
           });
-          return jsonResponse(raw);
+          return jsonResponse(wrapOwnerRequestSingle(raw));
         }
       }
 

@@ -82,6 +82,20 @@ export default function VenueDetail() {
       </div>
       <p className="info-note">
         Mở cửa {data.openTime}–{data.closeTime} · {data.city}
+        {data.depositPercent > 0 ? ` · Đặt cọc ${data.depositPercent}%` : ''}
+        {data.latitude != null && data.longitude != null && (
+          <>
+            {' · '}
+            <a
+              className="text-button"
+              href={`https://www.google.com/maps?q=${data.latitude},${data.longitude}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Xem bản đồ ({Number(data.latitude).toFixed(4)}, {Number(data.longitude).toFixed(4)})
+            </a>
+          </>
+        )}
       </p>
       <div className="venue-overview">
         <img src={imageFor(data.imageKey)} alt={`Hình ảnh minh họa ${data.name}`} />
@@ -96,6 +110,19 @@ export default function VenueDetail() {
             ))}
           </div>
           <p className="body-copy">{data.description}</p>
+          {(data.depositPercent > 0 || data.cancellationPolicy) && (
+            <div className="venue-policy-box">
+              <strong>
+                Chính sách đặt / hủy sân
+                {data.depositPercent > 0 ? ` (Đặt cọc ${data.depositPercent}%)` : ''}
+              </strong>
+              {data.cancellationPolicy ? (
+                <p>{data.cancellationPolicy}</p>
+              ) : (
+                <p className="muted">Yêu cầu đặt cọc {data.depositPercent}% giá trị đơn đặt sân.</p>
+              )}
+            </div>
+          )}
           <div className="amenities">
             {data.amenities.map((key) => (
               <span key={key}>{amenities[key]}</span>

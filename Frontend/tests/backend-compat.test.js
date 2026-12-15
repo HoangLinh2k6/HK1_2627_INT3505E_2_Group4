@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBackendTransport } from '../apps/web/src/api/backendAdapter.js';
 import { localDate, addDays, slotStart } from '../packages/shared/time.js';
+import { maskSensitiveLast3 } from '../packages/shared/mask.js';
 
 const NOW = Date.parse('2026-11-09T09:00:00+07:00');
 const TIME_ZONE = 'Asia/Ho_Chi_Minh';
@@ -52,7 +53,16 @@ function createMockSpringBackend() {
         phone: '0900000001',
         role: 'OWNER',
       },
+      {
+        id: 3,
+        email: 'admin@keosan.demo',
+        password: 'Demo@12345',
+        fullName: 'Quản trị viên',
+        phone: '0900000002',
+        role: 'ADMIN',
+      },
     ],
+    ownerRequests: [],
     sports: [{ id: 1, name: 'Bóng đá' }],
     venues: [
       {
@@ -350,6 +360,10 @@ function createMockSpringBackend() {
         status: body.status || 'ACTIVE',
         amenities: body.amenities || null,
         imageKey: body.imageKey || null,
+        latitude: body.latitude ?? null,
+        longitude: body.longitude ?? null,
+        depositPercent: body.depositPercent ?? 0,
+        cancellationPolicy: body.cancellationPolicy ?? null,
       };
       state.venues.push(created);
       return json(created, 201);
@@ -373,6 +387,12 @@ function createMockSpringBackend() {
           status: body.status,
           ...(body.amenities !== undefined ? { amenities: body.amenities } : {}),
           ...(body.imageKey !== undefined ? { imageKey: body.imageKey } : {}),
+          ...(body.latitude !== undefined ? { latitude: body.latitude } : {}),
+          ...(body.longitude !== undefined ? { longitude: body.longitude } : {}),
+          ...(body.depositPercent !== undefined ? { depositPercent: body.depositPercent } : {}),
+          ...(body.cancellationPolicy !== undefined
+            ? { cancellationPolicy: body.cancellationPolicy || null }
+            : {}),
         });
         return json(v);
       }
@@ -1017,6 +1037,103 @@ function createMockSpringBackend() {
         };
         state.damageAssessments.set(rid, saved);
         return json(saved);
+      }
+    }
+
+    if (path === '/owner-requests' || path === '/owner-requests/me' || /^\/owner-requests\/\d+\/(approve|reject)$/.test(path)) {
+      if (!principal) return problem(401, 'Authentication required');
+      const mask4 = (val) => {
+        if (!val) return null;
+        const s = String(val).trim();
+        return s.length <= 4 ? '*'.repeat(s.length) : '*'.repeat(s.length - 4) + s.slice(-4);
+      };
+      const serializeReq = (r, isAdminView) => {
+        const u = state.users.find((x) => x.id === r.userId);
+        return {
+          id: r.id,
+          userId: r.userId,
+          userEmail: u?.email || null,
+          userFullName: u?.fullName || null,
+          userRole: u?.role || null,
+          applicantFullName: u?.fullName || null,
+          applicantEmail: u?.email || null,
+          applicantPhone: u?.phone || null,
+          businessName: r.businessName,
+          phone: r.phone,
+          note: r.note,
+          businessLicenseNumber: r.businessLicenseNumber,
+          sportsLicenseNumber: r.sportsLicenseNumber,
+          bankName: r.bankName,
+          bankAccountHolder: r.bankAccountHolder,
+          kycComplete: Boolean(
+            r.idCardNumber &&
+              r.businessLicenseNumber &&
+              r.bankName &&
+              r.bankAccountNumber &&
+              r.bankAccountHolder,
+          ),
+          idCardNumberMasked: mask4(r.idCardNumber),
+          bankAccountNumberMasked: mask4(r.bankAccountNumber),
+          ...(isAdminView
+            ? { idCardNumber: r.idCardNumber, bankAccountNumber: r.bankAccountNumber }
+            : {}),
+          status: r.status,
+          reviewedBy: r.reviewedBy,
+          reviewNote: r.reviewNote,
+          createdAt: r.createdAt,
+          reviewedAt: r.reviewedAt,
+        };
+      };
+      if (path === '/owner-requests' && method === 'POST') {
+        if (principal.role !== 'CUSTOMER') return problem(403, 'Access denied');
+        const created = {
+          id: state.ownerRequests.length + 1,
+          userId: principal.userId,
+          businessName: body.businessName,
+          phone: body.phone,
+          note: body.note ?? null,
+          idCardNumber: body.idCardNumber ?? null,
+          businessLicenseNumber: body.businessLicenseNumber ?? null,
+          sportsLicenseNumber: body.sportsLicenseNumber ?? null,
+          bankName: body.bankName ?? null,
+          bankAccountNumber: body.bankAccountNumber ?? null,
+          bankAccountHolder: body.bankAccountHolder ?? null,
+          status: 'PENDING',
+          reviewedBy: null,
+          reviewNote: null,
+          createdAt: toLocalIso(NOW),
+          reviewedAt: null,
+        };
+        state.ownerRequests.unshift(created);
+        return json({ data: serializeReq(created, false) }, 201);
+      }
+      if (path === '/owner-requests/me' && method === 'GET') {
+        const mine = state.ownerRequests
+          .filter((r) => r.userId === principal.userId)
+          .map((r) => serializeReq(r, false));
+        return json({ data: mine });
+      }
+      if (path === '/owner-requests' && method === 'GET') {
+        if (principal.role !== 'ADMIN') return problem(403, 'Access denied');
+        const st = url.searchParams.get('status');
+        const rows = st ? state.ownerRequests.filter((r) => r.status === st) : state.ownerRequests;
+        return json({ data: rows.map((r) => serializeReq(r, true)) });
+      }
+      if (/^\/owner-requests\/\d+\/(approve|reject)$/.test(path) && method === 'POST') {
+        if (principal.role !== 'ADMIN') return problem(403, 'Access denied');
+        const reqId = Number(path.split('/')[2]);
+        const action = path.split('/')[3];
+        const req = state.ownerRequests.find((r) => r.id === reqId);
+        if (!req) return notFound('Owner request not found');
+        req.status = action === 'approve' ? 'APPROVED' : 'REJECTED';
+        req.reviewedBy = principal.userId;
+        req.reviewNote = body?.reviewNote || null;
+        req.reviewedAt = toLocalIso(NOW);
+        if (action === 'approve') {
+          const u = state.users.find((x) => x.id === req.userId);
+          if (u) u.role = 'OWNER';
+        }
+        return json({ data: serializeReq(req, true) });
       }
     }
 
@@ -1852,4 +1969,160 @@ test('backend adapter wires AI voice search, venue review summary, and rental da
   assert.equal(forced.body.data.conditionStatus, 'DAMAGED');
   assert.equal(forced.body.data.damageScore, 42);
   assert.equal(forced.body.data.cached, false);
+});
+
+test('owner KYC upgrade workflow, last-3 masking helper, and V006 venue coordinates/deposit/policy', async () => {
+  const spring = createMockSpringBackend();
+  const adapter = createBackendTransport({ fetchImpl: spring.fetchImpl, now: () => NOW });
+
+  async function call(path, { token, ...options } = {}) {
+    const res = await adapter.send(
+      path,
+      {
+        ...options,
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      },
+      '/api/v1',
+    );
+    const body = res.status === 204 ? null : await res.json();
+    return { status: res.status, body };
+  }
+
+  // 1. Masking helper always keeps only trailing 3 characters prefixed with ****
+  assert.equal(maskSensitiveLast3('001234567890'), '****890');
+  assert.equal(maskSensitiveLast3('********7890'), '****890');
+  assert.equal(maskSensitiveLast3('0101234567'), '****567');
+  assert.equal(maskSensitiveLast3('GCN-TT-2026-089'), '****089');
+  assert.equal(maskSensitiveLast3('123'), '****');
+  assert.equal(maskSensitiveLast3(''), 'Chưa cung cấp');
+
+  // 2. Customer submits full KYC owner-upgrade request
+  const playerToken = (
+    await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'player@keosan.demo', password: 'Demo@12345' },
+    })
+  ).body.data.accessToken;
+
+  const submitted = await call('/owner-requests', {
+    method: 'POST',
+    token: playerToken,
+    body: {
+      businessName: 'Cụm Sân Thể Thao Cầu Giấy',
+      phone: '0901234567',
+      note: '4 sân cầu lông trong nhà',
+      idCardNumber: '001234567890',
+      businessLicenseNumber: '0109876543',
+      sportsLicenseNumber: 'GCN-TT-2026-089',
+      bankName: 'Vietcombank',
+      bankAccountNumber: '1023456789',
+      bankAccountHolder: 'MINH ANH',
+    },
+  });
+  assert.equal(submitted.status, 201);
+  assert.equal(submitted.body.data.kycComplete, true);
+  assert.equal(submitted.body.data.idCardNumber, undefined);
+  assert.equal(submitted.body.data.bankAccountNumber, undefined);
+  assert.equal(maskSensitiveLast3(submitted.body.data.idCardNumberMasked), '****890');
+  assert.equal(maskSensitiveLast3(submitted.body.data.bankAccountNumberMasked), '****789');
+
+  // 3. Admin views full unmasked KYC fields and approves
+  const adminToken = (
+    await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'admin@keosan.demo', password: 'Demo@12345' },
+    })
+  ).body.data.accessToken;
+
+  const adminList = await call('/owner-requests?status=PENDING', { token: adminToken });
+  assert.equal(adminList.status, 200);
+  assert.equal(adminList.body.data.length, 1);
+  const full = adminList.body.data[0];
+  assert.equal(full.idCardNumber, '001234567890');
+  assert.equal(full.businessLicenseNumber, '0109876543');
+  assert.equal(full.sportsLicenseNumber, 'GCN-TT-2026-089');
+  assert.equal(full.bankName, 'Vietcombank');
+  assert.equal(full.bankAccountNumber, '1023456789');
+  assert.equal(full.bankAccountHolder, 'MINH ANH');
+
+  const approved = await call(`/owner-requests/${full.id}/approve`, {
+    method: 'POST',
+    token: adminToken,
+    body: { reviewNote: 'Đã xác minh đủ giấy tờ' },
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.data.status, 'APPROVED');
+
+  // 4. Newly upgraded owner checks /owner-requests/me (masked, no raw PII)
+  const myReqs = await call('/owner-requests/me', { token: playerToken });
+  assert.equal(myReqs.status, 200);
+  assert.equal(myReqs.body.data[0].status, 'APPROVED');
+  assert.equal(myReqs.body.data[0].idCardNumber, undefined);
+  assert.equal(maskSensitiveLast3(myReqs.body.data[0].idCardNumberMasked), '****890');
+
+  // 5. Owner creates & edits venue with latitude, longitude, depositPercent, cancellationPolicy
+  const ownerToken = (
+    await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'owner@keosan.demo', password: 'Demo@12345' },
+    })
+  ).body.data.accessToken;
+
+  const createdVenue = await call('/venues', {
+    method: 'POST',
+    token: ownerToken,
+    body: {
+      name: 'Sân Bóng Tọa Độ Mới',
+      address: '100 Xuân Thủy, Cầu Giấy, Hà Nội',
+      district: 'Cầu Giấy',
+      city: 'Hà Nội',
+      description: 'Cụm sân đầy đủ tọa độ và chính sách đặt cọc.',
+      openTime: '06:00',
+      closeTime: '23:00',
+      status: 'active',
+      amenities: ['parking', 'lights'],
+      imageKey: 'pitch-1',
+      latitude: 21.036237,
+      longitude: 105.782699,
+      depositPercent: 30,
+      cancellationPolicy: 'Đặt cọc 30%. Hủy trước 2 giờ hoàn 100% tiền cọc.',
+    },
+  });
+  assert.equal(createdVenue.status, 201);
+  assert.equal(createdVenue.body.data.latitude, 21.036237);
+  assert.equal(createdVenue.body.data.longitude, 105.782699);
+  assert.equal(createdVenue.body.data.depositPercent, 30);
+  assert.equal(
+    createdVenue.body.data.cancellationPolicy,
+    'Đặt cọc 30%. Hủy trước 2 giờ hoàn 100% tiền cọc.',
+  );
+
+  const updatedVenue = await call(`/venues/${createdVenue.body.data.id}`, {
+    method: 'PUT',
+    token: ownerToken,
+    body: {
+      name: 'Sân Bóng Tọa Độ Mới',
+      address: '100 Xuân Thủy, Cầu Giấy, Hà Nội',
+      district: 'Cầu Giấy',
+      city: 'Hà Nội',
+      description: 'Cụm sân đã cập nhật chính sách.',
+      openTime: '06:00',
+      closeTime: '23:00',
+      status: 'active',
+      amenities: ['parking', 'lights'],
+      imageKey: 'pitch-1',
+      latitude: 21.04,
+      longitude: 105.79,
+      depositPercent: 50,
+      cancellationPolicy: 'Cọc 50%, hủy trước 4 giờ hoàn cọc.',
+    },
+  });
+  assert.equal(updatedVenue.status, 200);
+  assert.equal(updatedVenue.body.data.latitude, 21.04);
+  assert.equal(updatedVenue.body.data.longitude, 105.79);
+  assert.equal(updatedVenue.body.data.depositPercent, 50);
+  assert.equal(updatedVenue.body.data.cancellationPolicy, 'Cọc 50%, hủy trước 4 giờ hoàn cọc.');
 });
