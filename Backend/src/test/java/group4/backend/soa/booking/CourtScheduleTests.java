@@ -43,6 +43,41 @@ class CourtScheduleTests {
         assertThat(CourtSchedule.canBook(court, time("08:00"), time("08:30"), schedule.now())).isFalse();
     }
 
+    @Test
+    void usesWeekendPricePerHourOnSaturdayAndSundayIncludingPeakSurcharge() {
+        var court = court();
+        court.setWeekendPricePerHour(BigDecimal.valueOf(220_000));
+
+        // 2030-01-05 is Saturday; 2030-01-06 is Sunday; 2030-01-02 is Wednesday
+        LocalDateTime satNormalStart = LocalDateTime.parse("2030-01-05T10:00:00");
+        LocalDateTime satNormalEnd = LocalDateTime.parse("2030-01-05T11:00:00");
+        assertThat(CourtSchedule.price(court, satNormalStart, satNormalEnd)).isEqualByComparingTo("220000");
+
+        LocalDateTime sunPeakStart = LocalDateTime.parse("2030-01-06T18:00:00");
+        LocalDateTime sunPeakEnd = LocalDateTime.parse("2030-01-06T19:00:00");
+        // Weekend base (220,000) + peak surcharge (100,000) = 320,000 VND/hour
+        assertThat(CourtSchedule.price(court, sunPeakStart, sunPeakEnd)).isEqualByComparingTo("320000");
+
+        // Weekday still uses basePricePerHour (150,000)
+        LocalDateTime wedNormalStart = LocalDateTime.parse("2030-01-02T10:00:00");
+        LocalDateTime wedNormalEnd = LocalDateTime.parse("2030-01-02T11:00:00");
+        assertThat(CourtSchedule.price(court, wedNormalStart, wedNormalEnd)).isEqualByComparingTo("150000");
+    }
+
+    @Test
+    void fallsBackToBasePriceOnWeekendWhenWeekendPriceIsNull() {
+        var court = court();
+        court.setWeekendPricePerHour(null);
+
+        LocalDateTime satNormalStart = LocalDateTime.parse("2030-01-05T10:00:00");
+        LocalDateTime satNormalEnd = LocalDateTime.parse("2030-01-05T11:00:00");
+        assertThat(CourtSchedule.price(court, satNormalStart, satNormalEnd)).isEqualByComparingTo("150000");
+
+        LocalDateTime sunPeakStart = LocalDateTime.parse("2030-01-06T18:00:00");
+        LocalDateTime sunPeakEnd = LocalDateTime.parse("2030-01-06T19:00:00");
+        assertThat(CourtSchedule.price(court, sunPeakStart, sunPeakEnd)).isEqualByComparingTo("250000");
+    }
+
     private static LocalDateTime time(String value) {
         return LocalDateTime.parse("2030-01-02T" + value);
     }

@@ -92,6 +92,12 @@ public class CourtService {
         if (court.getImageKey() != null) {
             existingCourt.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());
         }
+        if (court.getSurfaceType() != null) {
+            existingCourt.setSurfaceType(court.getSurfaceType().isBlank() ? null : court.getSurfaceType().strip());
+        }
+        if (court.getWeekendPricePerHour() != null) {
+            existingCourt.setWeekendPricePerHour(court.getWeekendPricePerHour());
+        }
         return existingCourt;
     }
 

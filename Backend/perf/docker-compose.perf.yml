@@ -1,0 +1,21 @@
+services:
+  mysql-perf:
+    image: mysql:8.0
+    container_name: datsan-mysql-perf
+    restart: unless-stopped
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: perfroot
+      MYSQL_DATABASE: datsan_perf
+      MYSQL_USER: perf
+      MYSQL_PASSWORD: perf123
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --max_connections=300
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uperf", "-pperf123"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

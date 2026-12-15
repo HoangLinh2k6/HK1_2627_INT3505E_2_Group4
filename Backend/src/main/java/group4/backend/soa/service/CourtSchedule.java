@@ -9,6 +9,7 @@ import group4.backend.soa.repository.BookingRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -119,10 +120,20 @@ public class CourtSchedule {
                 && interval.getEndTime().isAfter(start));
     }
 
+    public static BigDecimal baseRateFor(Court court, LocalDateTime slot) {
+        DayOfWeek day = slot.getDayOfWeek();
+        boolean isWeekend = day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY;
+        if (isWeekend && court.getWeekendPricePerHour() != null) {
+            return court.getWeekendPricePerHour();
+        }
+        return court.getBasePricePerHour();
+    }
+
     public static BigDecimal hourlyRate(Court court, LocalDateTime slot) {
+        BigDecimal baseRate = baseRateFor(court, slot);
         LocalTime time = slot.toLocalTime();
         return !time.isBefore(PEAK_START) && time.isBefore(PEAK_END)
-                ? court.getBasePricePerHour().add(PEAK_SURCHARGE) : court.getBasePricePerHour();
+                ? baseRate.add(PEAK_SURCHARGE) : baseRate;
     }
 
     public static BigDecimal price(Court court, LocalDateTime start, LocalDateTime end) {

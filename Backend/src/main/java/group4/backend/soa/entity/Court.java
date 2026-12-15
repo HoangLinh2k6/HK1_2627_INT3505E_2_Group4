@@ -9,7 +9,9 @@ import lombok.Setter;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "courts")
+@Table(name = "courts", indexes = {
+        @Index(name = "idx_courts_venue_status", columnList = "venue_id, status")
+})
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @Getter
 @Setter
@@ -43,4 +45,10 @@ public class Court {
 
     @Column(name = "image_key", length = 64)
     private String imageKey;
+
+    @Column(name = "surface_type", length = 100)
+    private String surfaceType;
+
+    @Column(name = "weekend_price_per_hour", precision = 12, scale = 2)
+    private BigDecimal weekendPricePerHour;
 }

@@ -181,6 +181,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /auth/refresh:
     post:
       operationId: refreshSession
@@ -1109,15 +1111,54 @@ paths:
           required: true
           schema:
             $ref: "#/components/schemas/BookingTime"
+        - name: X-API-Version
+          in: header
+          required: false
+          description: >-
+            Phiên bản payload trả về cho endpoint báo giá (mặc định "1"). Giá trị "1" giữ nguyên schema cũ
+            và trả thêm các header vòng đời (Deprecation, Sunset, Link). Giá trị "2" trả về schema v2 với
+            đối tượng tiền tệ {amount, currency} và trường timezone. Giá trị khác trả 400 UNSUPPORTED_API_VERSION.
+          schema:
+            type: string
+            enum:
+              - "1"
+              - "2"
+            default: "1"
+          example: "2"
       responses:
         "200":
           description: Thành công
+          headers:
+            X-API-Version-Served:
+              description: Phiên bản payload thực tế được phục vụ ("1" hoặc "2").
+              schema:
+                type: string
+                enum:
+                  - "1"
+                  - "2"
+            Deprecation:
+              description: Chỉ xuất hiện khi phục vụ phiên bản v1 đã lỗi thời ("true").
+              schema:
+                type: string
+                example: "true"
+            Sunset:
+              description: Thời điểm dự kiến ngừng hỗ trợ phiên bản v1 theo RFC 8594.
+              schema:
+                type: string
+                example: "Wed, 30 Jun 2027 23:59:59 GMT"
+            Link:
+              description: Liên kết chỉ tới phiên bản kế nhiệm (rel="successor-version") khi phục vụ v1.
+              schema:
+                type: string
+                example: "</api/v1/courts/1/quote>; rel=\"successor-version\""
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Quote"
+                oneOf:
+                  - $ref: "#/components/schemas/Quote"
+                  - $ref: "#/components/schemas/QuoteV2"
         "400":
-          description: Request, định dạng hoặc tham số không hợp lệ.
+          description: Request, định dạng, tham số hoặc X-API-Version không hợp lệ.
           content:
             application/problem+json:
               schema:
@@ -1128,6 +1169,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /bookings:
     post:
       operationId: createBooking
@@ -3555,6 +3598,30 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/BookingServices"
+    TooManyRequests:
+      description: Vượt ngưỡng giới hạn tần suất gọi API (Token Bucket Rate Limiting).
+      headers:
+        Retry-After:
+          description: Số giây tối thiểu client cần chờ trước khi gửi lại request.
+          schema:
+            type: integer
+            minimum: 1
+        X-RateLimit-Limit:
+          description: Số request tối đa cho phép trong mỗi phút của nhóm endpoint hiện tại.
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          description: Số token còn lại trong bucket hiện tại.
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          description: Thời điểm (Unix epoch seconds) bucket hồi phục.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
   schemas:
     Id: *a2
     LocalTime:
@@ -4022,6 +4089,33 @@ components:
           items:
             type: string
         imageKey: *a5
+        latitude:
+          type:
+            - number
+            - "null"
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type:
+            - number
+            - "null"
+          format: double
+          minimum: -180
+          maximum: 180
+        depositPercent:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: Phần trăm tiền đặt cọc (0-100).
+        cancellationPolicy:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          description: Chính sách đặt cọc và hủy sân.
     VenueInput:
       type: object
       required:
@@ -4040,6 +4134,31 @@ components:
           items:
             type: string
         imageKey: *a5
+        latitude:
+          type:
+            - number
+            - "null"
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type:
+            - number
+            - "null"
+          format: double
+          minimum: -180
+          maximum: 180
+        depositPercent:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+        cancellationPolicy:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
       description: OWNER được lấy từ phiên. Tạo mới mặc định ACTIVE nếu bỏ status. PUT gán lại toàn bộ các trường có
         thể chỉnh sửa, vì vậy cần gửi đủ trường muốn giữ.
     Court:
@@ -4063,6 +4182,19 @@ components:
             - "null"
         description: *a5
         imageKey: *a5
+        surfaceType:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+          description: Loại mặt sân (VD Cỏ nhân tạo, Thảm PVC, Sàn gỗ).
+        weekendPricePerHour:
+          type:
+            - number
+            - "null"
+          minimum: 0
+          maximum: 100000000
+          description: Đơn giá nền cuối tuần (Thứ 7, Chủ nhật, VND). Nếu null dùng basePricePerHour.
     CourtInput:
       type: object
       required:
@@ -4086,6 +4218,17 @@ components:
           maximum: 50
         description: *a5
         imageKey: *a5
+        surfaceType:
+          type:
+            - string
+            - "null"
+          maxLength: 100
+        weekendPricePerHour:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100000000
       description: venue lấy từ path. Mặc định AVAILABLE. Bỏ giá khi tạo sẽ khiến sân chưa có slot đặt được.
     CourtUpdate:
       type: object
@@ -4315,6 +4458,62 @@ components:
                 format: date-time
               amount:
                 type: number
+    Money:
+      type: object
+      required:
+        - amount
+        - currency
+      properties:
+        amount:
+          type: integer
+          format: int64
+          example: 250000
+        currency:
+          type: string
+          example: VND
+    QuoteV2:
+      type: object
+      description: Payload báo giá phiên bản v2 (chuyển các trường tiền tệ sang đối tượng Money và bổ sung timezone).
+      properties:
+        apiVersion:
+          type: string
+          const: "2"
+        courtId:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        durationMinutes:
+          type: integer
+        timezone:
+          type: string
+          example: Asia/Ho_Chi_Minh
+        available:
+          type: boolean
+        baseRate:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        total:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              startTime:
+                type: string
+                format: date-time
+              endTime:
+                type: string
+                format: date-time
+              price:
+                $ref: "#/components/schemas/Money"
     VenuePage:
       type: object
       required:
@@ -4621,6 +4820,31 @@ components:
         note:
           type: string
           maxLength: 500
+        idCardNumber:
+          type: string
+          pattern: "^[0-9]{12}$"
+          description: Tùy chọn để tương thích ngược. Nếu truyền, bắt buộc đúng 12 chữ số CCCD.
+        businessLicenseNumber:
+          type: string
+          minLength: 5
+          maxLength: 64
+          description: Số Giấy ĐKKD hoặc Mã số thuế (tùy chọn).
+        sportsLicenseNumber:
+          type: string
+          maxLength: 64
+          description: Số GCN đủ điều kiện kinh doanh thể thao (tùy chọn).
+        bankName:
+          type: string
+          maxLength: 100
+          description: Tên ngân hàng nhận tiền (tùy chọn).
+        bankAccountNumber:
+          type: string
+          pattern: "^[0-9]{6,20}$"
+          description: Số tài khoản ngân hàng 6-20 chữ số (tùy chọn).
+        bankAccountHolder:
+          type: string
+          maxLength: 120
+          description: Tên chủ tài khoản ngân hàng (tùy chọn).
     OwnerUpgradeReviewInput:
       type: object
       properties:
@@ -4646,6 +4870,16 @@ components:
             - CUSTOMER
             - OWNER
             - ADMIN
+        applicantFullName:
+          type: string
+          description: Họ tên tài khoản người nộp (đối chiếu từ bảng users).
+        applicantEmail:
+          type: string
+          description: Email tài khoản người nộp (đối chiếu từ bảng users).
+        applicantPhone:
+          type: string
+          nullable: true
+          description: SĐT tài khoản người nộp (đối chiếu từ bảng users).
         businessName:
           type: string
         phone:
@@ -4653,6 +4887,39 @@ components:
         note:
           type: string
           nullable: true
+        businessLicenseNumber:
+          type: string
+          nullable: true
+        sportsLicenseNumber:
+          type: string
+          nullable: true
+        bankName:
+          type: string
+          nullable: true
+        bankAccountHolder:
+          type: string
+          nullable: true
+        kycComplete:
+          type: boolean
+          description: true khi có đủ CCCD, GPKD/MST, ngân hàng, số tài khoản và chủ tài khoản.
+        idCardNumberMasked:
+          type: string
+          nullable: true
+          example: "********9012"
+          description: Số CCCD đã che PII (luôn trả cho CUSTOMER và ADMIN).
+        bankAccountNumberMasked:
+          type: string
+          nullable: true
+          example: "******5678"
+          description: Số tài khoản ngân hàng đã che PII.
+        idCardNumber:
+          type: string
+          nullable: true
+          description: Chỉ trả cho ADMIN khi xét duyệt (ẩn khỏi response của CUSTOMER).
+        bankAccountNumber:
+          type: string
+          nullable: true
+          description: Chỉ trả cho ADMIN khi xét duyệt (ẩn khỏi response của CUSTOMER).
         status:
           type: string
           enum:

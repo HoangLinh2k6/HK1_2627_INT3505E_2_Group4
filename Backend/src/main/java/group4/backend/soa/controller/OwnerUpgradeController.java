@@ -24,7 +24,18 @@ public class OwnerUpgradeController {
 
     @PostMapping
     public ResponseEntity<Data<OwnerUpgradeResponse>> submit(@Valid @RequestBody SubmitInput input) {
-        var created = service.submit(access.userId(), input.businessName(), input.phone(), input.note());
+        var created = service.submit(
+                access.userId(),
+                input.businessName(),
+                input.phone(),
+                input.note(),
+                input.idCardNumber(),
+                input.businessLicenseNumber(),
+                input.sportsLicenseNumber(),
+                input.bankName(),
+                input.bankAccountNumber(),
+                input.bankAccountHolder()
+        );
         return ResponseEntity.status(HttpStatus.CREATED).body(new Data<>(created));
     }
 
@@ -63,7 +74,19 @@ public class OwnerUpgradeController {
             @Pattern(regexp = "0[0-9]{9}", message = "Phone number must be 10 digits starting with 0 (e.g. 0901234567).")
             String phone,
             @Size(max = 500, message = "Note must not exceed 500 characters.")
-            String note
+            String note,
+            @Pattern(regexp = "^\\d{12}$", message = "ID card number (CCCD) must be exactly 12 digits.")
+            String idCardNumber,
+            @Size(min = 5, max = 64, message = "Business license or tax number must be between 5 and 64 characters.")
+            String businessLicenseNumber,
+            @Size(max = 64, message = "Sports license number must not exceed 64 characters.")
+            String sportsLicenseNumber,
+            @Size(max = 100, message = "Bank name must not exceed 100 characters.")
+            String bankName,
+            @Pattern(regexp = "^\\d{6,20}$", message = "Bank account number must be 6 to 20 digits.")
+            String bankAccountNumber,
+            @Size(max = 120, message = "Bank account holder must not exceed 120 characters.")
+            String bankAccountHolder
     ) {}
 
     public record ReviewInput(

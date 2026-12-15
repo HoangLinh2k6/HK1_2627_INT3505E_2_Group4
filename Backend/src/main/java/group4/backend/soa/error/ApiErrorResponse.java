@@ -22,7 +22,7 @@ public record ApiErrorResponse(
     public static final String PROBLEM_TYPE_PREFIX = "urn:keosan:problem:";
     private static final int MAX_REJECTED_VALUE_LENGTH = 100;
     private static final Set<String> SENSITIVE_FIELD_KEYWORDS = Set.of(
-            "password", "secret", "token", "authorization", "cookie", "credential"
+            "password", "secret", "token", "authorization", "cookie", "credential", "idcard", "bankaccount"
     );
 
     public static ApiErrorResponse of(HttpStatusCode statusCode, String code, String detail,
@@ -60,6 +60,7 @@ public record ApiErrorResponse(
             case 413 -> "PAYLOAD_TOO_LARGE";
             case 415 -> "UNSUPPORTED_MEDIA_TYPE";
             case 422 -> "UNPROCESSABLE_ENTITY";
+            case 429 -> "RATE_LIMIT_EXCEEDED";
             case 500 -> "INTERNAL_SERVER_ERROR";
             case 502 -> "BAD_GATEWAY";
             case 503 -> "SERVICE_UNAVAILABLE";

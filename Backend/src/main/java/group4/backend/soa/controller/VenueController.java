@@ -52,6 +52,9 @@ public class VenueController {
         if (venue.getImageKey() != null) {
             venue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());
         }
+        if (venue.getCancellationPolicy() != null) {
+            venue.setCancellationPolicy(venue.getCancellationPolicy().isBlank() ? null : venue.getCancellationPolicy().strip());
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(venueService.createVenue(venue));
     }
 

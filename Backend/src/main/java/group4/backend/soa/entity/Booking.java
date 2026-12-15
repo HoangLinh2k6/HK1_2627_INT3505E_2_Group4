@@ -12,7 +12,10 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "bookings",
-        indexes = @Index(name = "idx_booking_court_time", columnList = "court_id, start_time, end_time"),
+        indexes = {
+                @Index(name = "idx_booking_court_time", columnList = "court_id, start_time, end_time"),
+                @Index(name = "idx_booking_court_status_time", columnList = "court_id, status, start_time, end_time")
+        },
         uniqueConstraints = @UniqueConstraint(name = "uk_booking_user_request", columnNames = {"user_id", "request_key"}))
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @Getter @Setter @NoArgsConstructor

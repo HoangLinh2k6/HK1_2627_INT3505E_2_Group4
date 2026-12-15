@@ -86,7 +86,117 @@ class OwnerUpgradeApiTests {
                 .andExpect(jsonPath("$.data.id").value(101))
                 .andExpect(jsonPath("$.data.status").value("PENDING"))
                 .andExpect(jsonPath("$.data.businessName").value("Cụm Sân Cầu Giấy"))
-                .andExpect(jsonPath("$.data.userRole").value("CUSTOMER"));
+                .andExpect(jsonPath("$.data.userRole").value("CUSTOMER"))
+                .andExpect(jsonPath("$.data.kycComplete").value(false));
+    }
+
+    @Test
+    void customerSubmitsFullKycAndReceivesMaskedPiiWithoutPlaintext() throws Exception {
+        User customer = user(10L, "player@example.test", "Nguyen Van A", Role.CUSTOMER);
+        customer.setPhone("0912345678");
+        when(userRepository.findById(10L)).thenReturn(Optional.of(customer));
+        when(requestRepository.existsByUserIdAndStatus(10L, OwnerRequestStatus.PENDING)).thenReturn(false);
+        when(requestRepository.save(any(OwnerUpgradeRequest.class))).thenAnswer(inv -> {
+            OwnerUpgradeRequest saved = inv.getArgument(0);
+            saved.setId(205L);
+            return saved;
+        });
+
+        var result = mvc.perform(post("/owner-requests")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer customer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "businessName": "Cụm Sân Mỹ Đình",
+                                  "phone": "0901234567",
+                                  "note": "Khai trương tháng 1",
+                                  "idCardNumber": "001202009012",
+                                  "businessLicenseNumber": "0109876543",
+                                  "sportsLicenseNumber": "GCN-TT-2026-01",
+                                  "bankName": "Vietcombank",
+                                  "bankAccountNumber": "190345675678",
+                                  "bankAccountHolder": "NGUYEN VAN A"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(205))
+                .andExpect(jsonPath("$.data.kycComplete").value(true))
+                .andExpect(jsonPath("$.data.applicantFullName").value("Nguyen Van A"))
+                .andExpect(jsonPath("$.data.applicantEmail").value("player@example.test"))
+                .andExpect(jsonPath("$.data.applicantPhone").value("0912345678"))
+                .andExpect(jsonPath("$.data.businessLicenseNumber").value("0109876543"))
+                .andExpect(jsonPath("$.data.sportsLicenseNumber").value("GCN-TT-2026-01"))
+                .andExpect(jsonPath("$.data.bankName").value("Vietcombank"))
+                .andExpect(jsonPath("$.data.bankAccountHolder").value("NGUYEN VAN A"))
+                .andExpect(jsonPath("$.data.idCardNumberMasked").value("********9012"))
+                .andExpect(jsonPath("$.data.bankAccountNumberMasked").value("********5678"))
+                .andExpect(jsonPath("$.data.idCardNumber").doesNotExist())
+                .andExpect(jsonPath("$.data.bankAccountNumber").doesNotExist())
+                .andReturn();
+
+        String body = result.getResponse().getContentAsString();
+        assertThat(body).doesNotContain("001202009012", "190345675678");
+    }
+
+    @Test
+    void invalidKycIdCardOrBankAccountReturns400ProblemDetailsWithoutEchoingPii() throws Exception {
+        var badIdCard = mvc.perform(post("/owner-requests")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer customer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "businessName": "Cụm Sân Mỹ Đình",
+                                  "phone": "0901234567",
+                                  "idCardNumber": "123456"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andReturn();
+        assertThat(badIdCard.getResponse().getContentAsString()).doesNotContain("123456");
+
+        var badBankAccount = mvc.perform(post("/owner-requests")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer customer")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "businessName": "Cụm Sân Mỹ Đình",
+                                  "phone": "0901234567",
+                                  "bankAccountNumber": "VCB12345ABC"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andReturn();
+        assertThat(badBankAccount.getResponse().getContentAsString()).doesNotContain("VCB12345ABC");
+    }
+
+    @Test
+    void adminListShowsFullApplicantAndKycDetailsForVerification() throws Exception {
+        User customer = user(10L, "player@example.test", "Nguyen Van A", Role.CUSTOMER);
+        customer.setPhone("0912345678");
+        OwnerUpgradeRequest req = pendingRequest(301L, customer);
+        req.setIdCardNumber("001202009012");
+        req.setBusinessLicenseNumber("0109876543");
+        req.setBankName("Vietcombank");
+        req.setBankAccountNumber("190345675678");
+        req.setBankAccountHolder("NGUYEN VAN A");
+
+        when(requestRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(req));
+
+        mvc.perform(get("/owner-requests")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer admin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].applicantFullName").value("Nguyen Van A"))
+                .andExpect(jsonPath("$.data[0].applicantEmail").value("player@example.test"))
+                .andExpect(jsonPath("$.data[0].applicantPhone").value("0912345678"))
+                .andExpect(jsonPath("$.data[0].kycComplete").value(true))
+                .andExpect(jsonPath("$.data[0].idCardNumber").value("001202009012"))
+                .andExpect(jsonPath("$.data[0].bankAccountNumber").value("190345675678"))
+                .andExpect(jsonPath("$.data[0].idCardNumberMasked").value("********9012"))
+                .andExpect(jsonPath("$.data[0].bankAccountNumberMasked").value("********5678"));
     }
 
     @Test

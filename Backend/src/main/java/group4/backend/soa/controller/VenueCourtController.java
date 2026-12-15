@@ -45,6 +45,9 @@ public class VenueCourtController {
         if (court.getImageKey() != null) {
             court.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());
         }
+        if (court.getSurfaceType() != null) {
+            court.setSurfaceType(court.getSurfaceType().isBlank() ? null : court.getSurfaceType().strip());
+        }
         court.setVenue(venue);
         if (court.getStatus() == null) {
             court.setStatus(CourtStatus.AVAILABLE);

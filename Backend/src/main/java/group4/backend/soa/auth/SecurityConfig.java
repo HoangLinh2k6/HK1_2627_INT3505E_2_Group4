@@ -1,5 +1,7 @@
 package group4.backend.soa.auth;
 
+import group4.backend.soa.config.RateLimitFilter;
+import group4.backend.soa.config.RateLimitProperties;
 import group4.backend.soa.error.ApiErrorResponse;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
@@ -13,12 +15,14 @@ import java.time.Instant;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -29,6 +33,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -51,14 +56,17 @@ class AuthBeans {
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableWebSecurity
+@EnableConfigurationProperties(RateLimitProperties.class)
 public class SecurityConfig {
     private static final String AUTH_FAILURE_ATTR = SecurityConfig.class.getName() + ".AUTH_FAILURE";
 
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, AuthService auth,
+                                    RateLimitProperties rateLimitProperties,
                                     ObjectProvider<ObjectMapper> objectMapperProvider,
                                     ObjectProvider<Clock> clockProvider) throws Exception {
         ObjectMapper mapper = objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build());
+        RateLimitFilter rateLimitFilter = new RateLimitFilter(rateLimitProperties, mapper, clockProvider);
         return http
                 // Only the auth endpoints accept cookies. They check the browser origin separately.
                 .csrf(AbstractHttpConfigurer::disable)
@@ -66,6 +74,17 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .cacheControl(cache -> cache.disable())
+                        .addHeaderWriter((request, response) -> {
+                            String path = extractPath(request);
+                            if ("/users/me".equals(path) || "/auth".equals(path) || path.startsWith("/auth/")) {
+                                response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+                            }
+                        }))
                 .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(config -> config
                         .authenticationEntryPoint((request, response, failure) -> {
@@ -99,6 +118,7 @@ public class SecurityConfig {
                             writeProblem(request, response, mapper, clockProvider, HttpStatus.FORBIDDEN, "ACCESS_DENIED", detail);
                         }))
                 .addFilterBefore(new BearerFilter(auth), AnonymousAuthenticationFilter.class)
+                .addFilterAfter(rateLimitFilter, BearerFilter.class)
                 .authorizeHttpRequests(routes -> routes
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(GET, "/health", "/swagger-ui.html", "/swagger-ui/**", "/openapi.yaml").permitAll()
@@ -146,6 +166,22 @@ public class SecurityConfig {
                         .requestMatchers(POST, "/owner-requests/*/approve", "/owner-requests/*/reject").hasRole("ADMIN")
                         .anyRequest().denyAll())
                 .build();
+    }
+
+    private static String extractPath(HttpServletRequest request) {
+        String servletPath = request.getServletPath();
+        if (servletPath != null && !servletPath.isEmpty()) {
+            return servletPath;
+        }
+        String uri = request.getRequestURI();
+        if (uri == null) {
+            return "";
+        }
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+            return uri.substring(contextPath.length());
+        }
+        return uri;
     }
 
     private static void writeProblem(HttpServletRequest request, HttpServletResponse response,

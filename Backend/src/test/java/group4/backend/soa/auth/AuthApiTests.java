@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -44,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest({AuthController.class, UserController.class, BookingController.class, CourtController.class,
         SportTypeController.class})
 @Import({AuthService.class, AuthBeans.class, SecurityConfig.class, AccessRules.class})
+@TestPropertySource(properties = "app.rate-limit.enabled=false")
 class AuthApiTests {
     private static final Instant NOW = Instant.parse("2026-11-18T00:00:00Z");
     private static final String PASSWORD = "ValidPass123";

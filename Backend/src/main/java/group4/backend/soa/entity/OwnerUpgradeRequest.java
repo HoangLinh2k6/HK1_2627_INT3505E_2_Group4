@@ -34,6 +34,24 @@ public class OwnerUpgradeRequest {
     @Column(name = "note", length = 500)
     private String note;
 
+    @Column(name = "id_card_number", length = 20)
+    private String idCardNumber;
+
+    @Column(name = "business_license_number", length = 64)
+    private String businessLicenseNumber;
+
+    @Column(name = "sports_license_number", length = 64)
+    private String sportsLicenseNumber;
+
+    @Column(name = "bank_name", length = 100)
+    private String bankName;
+
+    @Column(name = "bank_account_number", length = 32)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_account_holder", length = 120)
+    private String bankAccountHolder;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private OwnerRequestStatus status;

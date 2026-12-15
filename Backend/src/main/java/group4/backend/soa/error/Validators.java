@@ -5,6 +5,7 @@ import group4.backend.soa.controller.BookingController.Create;
 import group4.backend.soa.entity.Court;
 import group4.backend.soa.entity.SportType;
 import group4.backend.soa.entity.Venue;
+import java.math.BigDecimal;
 
 import java.util.List;
 
@@ -71,7 +72,13 @@ public class Validators {
                     "sportType.id is required and must be a positive integer.",
                     court.getSportType() == null ? null : court.getSportType().getId()));
         }
-        validateCourtMetadata(court.getTeamSize(), court.getDescription(), court.getImageKey(), errors);
+        validateCourtMetadata(
+                court.getTeamSize(),
+                court.getDescription(),
+                court.getImageKey(),
+                court.getSurfaceType(),
+                court.getWeekendPricePerHour(),
+                errors);
         if (!errors.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_ERROR",
                     errors.size() == 1 ? errors.getFirst().message()
@@ -118,6 +125,24 @@ public class Validators {
                 }
             }
         }
+        if (venue.getLatitude() != null && (Double.isNaN(venue.getLatitude())
+                || venue.getLatitude() < -90.0 || venue.getLatitude() > 90.0)) {
+            errors.add(FieldError.of("latitude", "Range",
+                    "latitude must be between -90.0 and 90.0.", venue.getLatitude()));
+        }
+        if (venue.getLongitude() != null && (Double.isNaN(venue.getLongitude())
+                || venue.getLongitude() < -180.0 || venue.getLongitude() > 180.0)) {
+            errors.add(FieldError.of("longitude", "Range",
+                    "longitude must be between -180.0 and 180.0.", venue.getLongitude()));
+        }
+        if (venue.getDepositPercent() != null && (venue.getDepositPercent() < 0 || venue.getDepositPercent() > 100)) {
+            errors.add(FieldError.of("depositPercent", "Range",
+                    "depositPercent must be between 0 and 100.", venue.getDepositPercent()));
+        }
+        if (venue.getCancellationPolicy() != null && venue.getCancellationPolicy().strip().length() > 1000) {
+            errors.add(FieldError.of("cancellationPolicy", "Size",
+                    "cancellationPolicy must not exceed 1000 characters."));
+        }
         if (!errors.isEmpty()) {
             throw ApiException.badRequest("VALIDATION_ERROR",
                     errors.size() == 1 ? errors.getFirst().message()
@@ -126,7 +151,26 @@ public class Validators {
         }
     }
 
-    private static void validateCourtMetadata(Integer teamSize, String description, String imageKey, List<FieldError> errors) {
+    public static void validateCourtOptionalMetadata(Court court) {
+        var errors = new ArrayList<FieldError>();
+        validateCourtMetadata(
+                court.getTeamSize(),
+                court.getDescription(),
+                court.getImageKey(),
+                court.getSurfaceType(),
+                court.getWeekendPricePerHour(),
+                errors);
+        if (!errors.isEmpty()) {
+            throw ApiException.badRequest("VALIDATION_ERROR",
+                    errors.size() == 1 ? errors.getFirst().message()
+                            : "Court request has " + errors.size() + " invalid field(s).",
+                    errors);
+        }
+    }
+
+    private static void validateCourtMetadata(Integer teamSize, String description, String imageKey,
+                                              String surfaceType, BigDecimal weekendPricePerHour,
+                                              List<FieldError> errors) {
         if (teamSize != null && (teamSize <= 0 || teamSize > 50)) {
             errors.add(FieldError.of("teamSize", "Range", "teamSize must be between 1 and 50.", teamSize));
         }
@@ -135,6 +179,16 @@ public class Validators {
         }
         if (imageKey != null && imageKey.strip().length() > 64) {
             errors.add(FieldError.of("imageKey", "Size", "imageKey must not exceed 64 characters.", imageKey));
+        }
+        if (surfaceType != null && surfaceType.strip().length() > 100) {
+            errors.add(FieldError.of("surfaceType", "Size", "surfaceType must not exceed 100 characters.", surfaceType));
+        }
+        if (weekendPricePerHour != null && (weekendPricePerHour.signum() < 0
+                || weekendPricePerHour.compareTo(BigDecimal.valueOf(100_000_000)) > 0
+                || weekendPricePerHour.stripTrailingZeros().scale() > 0)) {
+            errors.add(FieldError.of("weekendPricePerHour", "Range",
+                    "weekendPricePerHour must be a whole integer between 0 and 100,000,000 VND.",
+                    weekendPricePerHour));
         }
     }
 }

@@ -11,7 +11,10 @@ import java.time.LocalTime;
 import java.util.List;
 
 @Entity
-@Table(name = "venues")
+@Table(name = "venues", indexes = {
+        @Index(name = "idx_venues_status_city", columnList = "status, city"),
+        @Index(name = "idx_venues_status_city_district", columnList = "status, city, district")
+})
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 @Getter
 @Setter
@@ -51,4 +54,14 @@ public class Venue {
 
     @Column(name = "image_key", length = 64)
     private String imageKey;
+
+    private Double latitude;
+
+    private Double longitude;
+
+    @Column(name = "deposit_percent")
+    private Integer depositPercent;
+
+    @Column(name = "cancellation_policy", length = 1000)
+    private String cancellationPolicy;
 }

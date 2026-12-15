@@ -27,6 +27,21 @@ public class OwnerUpgradeService {
 
     @Transactional
     public OwnerUpgradeResponse submit(Long userId, String businessName, String phone, String note) {
+        return submit(userId, businessName, phone, note, null, null, null, null, null, null);
+    }
+
+    @Transactional
+    public OwnerUpgradeResponse submit(
+            Long userId,
+            String businessName,
+            String phone,
+            String note,
+            String idCardNumber,
+            String businessLicenseNumber,
+            String sportsLicenseNumber,
+            String bankName,
+            String bankAccountNumber,
+            String bankAccountHolder) {
         User user = users.findById(userId)
                 .orElseThrow(() -> ApiException.notFound("USER_NOT_FOUND", "User not found."));
         if (user.getRole() != Role.CUSTOMER) {
@@ -41,16 +56,22 @@ public class OwnerUpgradeService {
         req.setUser(user);
         req.setBusinessName(businessName.strip());
         req.setPhone(phone.strip());
-        req.setNote(note == null || note.isBlank() ? null : note.strip());
+        req.setNote(cleanOptional(note));
+        req.setIdCardNumber(cleanOptional(idCardNumber));
+        req.setBusinessLicenseNumber(cleanOptional(businessLicenseNumber));
+        req.setSportsLicenseNumber(cleanOptional(sportsLicenseNumber));
+        req.setBankName(cleanOptional(bankName));
+        req.setBankAccountNumber(cleanOptional(bankAccountNumber));
+        req.setBankAccountHolder(cleanOptional(bankAccountHolder));
         req.setStatus(OwnerRequestStatus.PENDING);
         req.setCreatedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));
-        return OwnerUpgradeResponse.from(requests.save(req));
+        return OwnerUpgradeResponse.forApplicant(requests.save(req));
     }
 
     @Transactional(readOnly = true)
     public List<OwnerUpgradeResponse> listMine(Long userId) {
         return requests.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(OwnerUpgradeResponse::from)
+                .map(OwnerUpgradeResponse::forApplicant)
                 .toList();
     }
 
@@ -59,7 +80,7 @@ public class OwnerUpgradeService {
         List<OwnerUpgradeRequest> found = status == null
                 ? requests.findAllByOrderByCreatedAtDesc()
                 : requests.findByStatusOrderByCreatedAtDesc(status);
-        return found.stream().map(OwnerUpgradeResponse::from).toList();
+        return found.stream().map(OwnerUpgradeResponse::forAdmin).toList();
     }
 
     @Transactional
@@ -77,9 +98,9 @@ public class OwnerUpgradeService {
         }
         req.setStatus(OwnerRequestStatus.APPROVED);
         req.setReviewedBy(adminId);
-        req.setReviewNote(reviewNote == null || reviewNote.isBlank() ? null : reviewNote.strip());
+        req.setReviewNote(cleanOptional(reviewNote));
         req.setReviewedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));
-        return OwnerUpgradeResponse.from(requests.save(req));
+        return OwnerUpgradeResponse.forAdmin(requests.save(req));
     }
 
     @Transactional
@@ -92,8 +113,12 @@ public class OwnerUpgradeService {
         }
         req.setStatus(OwnerRequestStatus.REJECTED);
         req.setReviewedBy(adminId);
-        req.setReviewNote(reviewNote == null || reviewNote.isBlank() ? null : reviewNote.strip());
+        req.setReviewNote(cleanOptional(reviewNote));
         req.setReviewedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));
-        return OwnerUpgradeResponse.from(requests.save(req));
+        return OwnerUpgradeResponse.forAdmin(requests.save(req));
+    }
+
+    private static String cleanOptional(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 }

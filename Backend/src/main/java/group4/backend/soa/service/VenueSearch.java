@@ -2,6 +2,7 @@ package group4.backend.soa.service;
 
 import group4.backend.soa.entity.Court;
 import group4.backend.soa.entity.Venue;
+import group4.backend.soa.enums.VenueStatus;
 import group4.backend.soa.error.ApiErrorResponse.FieldError;
 import group4.backend.soa.error.ApiException;
 import group4.backend.soa.repository.BookingRepository;
@@ -46,6 +47,17 @@ public class VenueSearch {
         var order = Sort.by("id");
         var requestedPage = PageRequest.of(page, size, order);
         if (time == null && filters.sportTypeId() == null && filters.teamSize() == null && filters.maxPrice() == null) {
+            if (keyword == null) {
+                if (city != null && district != null) {
+                    return venues.findByCityAndDistrictAndStatus(city, district, VenueStatus.ACTIVE, requestedPage);
+                }
+                if (city != null) {
+                    return venues.findByCityAndStatus(city, VenueStatus.ACTIVE, requestedPage);
+                }
+                if (district == null) {
+                    return venues.findByStatus(VenueStatus.ACTIVE, requestedPage);
+                }
+            }
             return venues.searchCatalog(keyword, city, district, requestedPage);
         }
 

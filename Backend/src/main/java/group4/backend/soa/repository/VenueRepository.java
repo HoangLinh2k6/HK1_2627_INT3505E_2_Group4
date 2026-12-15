@@ -25,8 +25,8 @@ public interface VenueRepository extends JpaRepository<Venue, Long> {
 
     String SEARCH_CANDIDATES = """
             from Venue v where v.status = group4.backend.soa.enums.VenueStatus.ACTIVE
-              and (:city is null or lower(v.city) = :city)
-              and (:district is null or lower(v.district) = :district)
+              and (:city is null or v.city = :city)
+              and (:district is null or v.district = :district)
               and (:keyword is null or
             """ + VENUE_KEYWORD + """
               or exists (select c.id from Court c where c.venue = v

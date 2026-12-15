@@ -88,6 +88,19 @@ public class VenueService {
         if (venue.getImageKey() != null) {
             existingVenue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());
         }
+        if (venue.getLatitude() != null) {
+            existingVenue.setLatitude(venue.getLatitude());
+        }
+        if (venue.getLongitude() != null) {
+            existingVenue.setLongitude(venue.getLongitude());
+        }
+        if (venue.getDepositPercent() != null) {
+            existingVenue.setDepositPercent(venue.getDepositPercent());
+        }
+        if (venue.getCancellationPolicy() != null) {
+            existingVenue.setCancellationPolicy(
+                    venue.getCancellationPolicy().isBlank() ? null : venue.getCancellationPolicy().strip());
+        }
         return venueRepository.save(existingVenue);
     }
 
