@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PaymentService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">PaymentService.java</span></div><h1>PaymentService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.AddonOrder;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.entity.Payment;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.enums.PaymentMethod;
+import group4.backend.soa.enums.PaymentStatus;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.AddonStore;
+import group4.backend.soa.repository.BookingRepository;
+import group4.backend.soa.repository.PaymentRepository;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import java.time.ZoneOffset;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class PaymentService {
+    private final PaymentRepository paymentRepository;
+    private final BookingRepository bookingRepository;
+    private final AddonStore addonStore;
+    private final CourtSchedule schedule;
+    private final EntityManager entities;
+
+    public List&lt;Payment&gt; getPaymentsByBookingId(Long bookingId) {
+<span class="nc" id="L33">        List&lt;Payment&gt; payments = paymentRepository.findByBookingId(bookingId);</span>
+<span class="nc bnc" id="L34" title="All 2 branches missed.">        if (payments.isEmpty()) {</span>
+<span class="nc" id="L35">            throw ApiException.notFound(&quot;PAYMENTS_NOT_FOUND&quot;,</span>
+                    &quot;No payment records found for booking #&quot; + bookingId + &quot;.&quot;);
+        }
+<span class="nc" id="L38">        return payments;</span>
+    }
+
+    public Payment createPayment(Payment payment) {
+<span class="nc bnc" id="L42" title="All 2 branches missed.">        if (payment.getStatus() == null) {</span>
+<span class="nc bnc" id="L43" title="All 2 branches missed.">            payment.setStatus(payment.getPaidAt() != null ? PaymentStatus.SUCCEEDED : PaymentStatus.PENDING);</span>
+        }
+<span class="nc bnc" id="L45" title="All 2 branches missed.">        if (payment.getCreatedAt() == null) {</span>
+<span class="nc" id="L46">            payment.setCreatedAt(schedule.now());</span>
+        }
+<span class="nc" id="L48">        return paymentRepository.save(payment);</span>
+    }
+
+    public Payment getPaymentById(Long id) {
+<span class="nc" id="L52">        return paymentRepository.findById(id)</span>
+<span class="nc" id="L53">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Payment&quot;, id));</span>
+    }
+
+    // Creates or replays a payment attempt covering court fee plus delivered add-on services minus already-paid amounts.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Payment initiatePayment(Long bookingId, PaymentMethod method, String requestKey) {
+<span class="fc" id="L59">        Booking booking = bookingRepository.lockById(bookingId)</span>
+<span class="pc" id="L60">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, bookingId));</span>
+<span class="fc" id="L61">        entities.refresh(booking);</span>
+
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">        if (requestKey != null) {</span>
+<span class="fc" id="L64">            var existingOpt = paymentRepository.findByBookingIdAndRequestKey(bookingId, requestKey);</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">            if (existingOpt.isPresent()) {</span>
+<span class="fc" id="L66">                Payment existing = existingOpt.get();</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">                if (existing.getMethod() != method) {</span>
+<span class="fc" id="L68">                    throw ApiException.conflict(&quot;IDEMPOTENCY_KEY_CONFLICT&quot;,</span>
+                            &quot;Idempotency-Key '&quot; + requestKey + &quot;' was already used for another payment method on booking #&quot;
+                                    + bookingId + &quot;. Use a new key for a different payment method.&quot;);
+                }
+<span class="fc" id="L72">                return existing;</span>
+            }
+        }
+
+<span class="pc bpc" id="L76" title="3 of 4 branches missed.">        if (booking.getStatus() != BookingStatus.CONFIRMED &amp;&amp; booking.getStatus() != BookingStatus.COMPLETED) {</span>
+<span class="nc" id="L77">            throw ApiException.conflict(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; cannot be paid because its current status is &quot;
+<span class="nc" id="L79">                            + booking.getStatus() + &quot; (only CONFIRMED or COMPLETED bookings can be paid).&quot;);</span>
+        }
+
+<span class="fc" id="L82">        BigDecimal deliveredAddons = addonStore.orders(bookingId).stream()</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">                .filter(order -&gt; order.getDeliveredAt() != null)</span>
+<span class="fc" id="L84">                .map(AddonOrder::total)</span>
+<span class="fc" id="L85">                .reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="fc" id="L86">        BigDecimal totalBill = booking.getTotalPrice().add(deliveredAddons);</span>
+
+<span class="fc" id="L88">        List&lt;Payment&gt; history = paymentRepository.findByBookingId(bookingId);</span>
+<span class="fc" id="L89">        BigDecimal paidSum = history.stream()</span>
+<span class="pc bnc" id="L90" title="All 2 branches missed.">                .filter(p -&gt; p.getStatus() == PaymentStatus.SUCCEEDED)</span>
+<span class="fc" id="L91">                .map(Payment::getAmount)</span>
+<span class="fc" id="L92">                .reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+
+<span class="fc" id="L94">        BigDecimal outstanding = totalBill.subtract(paidSum);</span>
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">        if (outstanding.signum() &lt;= 0) {</span>
+<span class="nc" id="L96">            throw ApiException.conflict(&quot;ALREADY_PAID&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; is already paid in full (&quot; + totalBill + &quot; VND).&quot;);
+        }
+
+<span class="fc" id="L100">        var pending = history.stream()</span>
+<span class="pc bnc" id="L101" title="All 2 branches missed.">                .filter(p -&gt; p.getStatus() == PaymentStatus.PENDING)</span>
+<span class="fc" id="L102">                .findFirst();</span>
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">        if (pending.isPresent()) {</span>
+<span class="nc" id="L104">            throw ApiException.conflict(&quot;PAYMENT_ALREADY_PENDING&quot;,</span>
+<span class="nc" id="L105">                    &quot;Booking #&quot; + bookingId + &quot; already has a pending payment #&quot; + pending.get().getId()</span>
+                            + &quot;. Confirm or cancel it before creating a new payment attempt.&quot;);
+        }
+
+<span class="fc" id="L109">        Payment payment = new Payment();</span>
+<span class="fc" id="L110">        payment.setBooking(booking);</span>
+<span class="fc" id="L111">        payment.setAmount(outstanding);</span>
+<span class="fc" id="L112">        payment.setMethod(method);</span>
+<span class="fc" id="L113">        payment.setStatus(PaymentStatus.PENDING);</span>
+<span class="fc" id="L114">        payment.setCreatedAt(schedule.now());</span>
+<span class="fc" id="L115">        payment.setRequestKey(requestKey);</span>
+<span class="fc" id="L116">        return paymentRepository.save(payment);</span>
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Payment confirmPayment(Long paymentId, String transactionRef) {
+<span class="fc" id="L121">        Payment payment = paymentRepository.lockById(paymentId)</span>
+<span class="pc" id="L122">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Payment&quot;, paymentId));</span>
+<span class="fc" id="L123">        entities.refresh(payment);</span>
+
+<span class="fc" id="L125">        Booking booking = bookingRepository.lockById(payment.getBooking().getId())</span>
+<span class="pc" id="L126">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, payment.getBooking().getId()));</span>
+<span class="fc" id="L127">        entities.refresh(booking);</span>
+
+<span class="pc bpc" id="L129" title="1 of 2 branches missed.">        if (payment.getStatus() == PaymentStatus.SUCCEEDED) {</span>
+<span class="nc" id="L130">            return payment;</span>
+        }
+<span class="pc bpc" id="L132" title="1 of 2 branches missed.">        if (payment.getStatus() == PaymentStatus.FAILED) {</span>
+<span class="nc" id="L133">            throw ApiException.conflict(&quot;INVALID_PAYMENT_STATUS&quot;,</span>
+                    &quot;Payment #&quot; + paymentId + &quot; was cancelled/failed and cannot be confirmed.&quot;);
+        }
+<span class="pc bpc" id="L136" title="3 of 4 branches missed.">        if (booking.getStatus() != BookingStatus.CONFIRMED &amp;&amp; booking.getStatus() != BookingStatus.COMPLETED) {</span>
+<span class="nc" id="L137">            throw ApiException.conflict(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+<span class="nc" id="L138">                    &quot;Payment #&quot; + paymentId + &quot; cannot be confirmed because booking #&quot; + booking.getId()</span>
+<span class="nc" id="L139">                            + &quot; has status &quot; + booking.getStatus() + &quot;.&quot;);</span>
+        }
+
+<span class="fc" id="L142">        var now = schedule.now();</span>
+<span class="fc" id="L143">        payment.setStatus(PaymentStatus.SUCCEEDED);</span>
+<span class="fc" id="L144">        payment.setPaidAt(now);</span>
+<span class="pc bpc" id="L145" title="3 of 4 branches missed.">        if (transactionRef != null &amp;&amp; !transactionRef.isBlank()) {</span>
+<span class="nc" id="L146">            payment.setTransactionRef(transactionRef.strip());</span>
+<span class="pc bpc" id="L147" title="3 of 4 branches missed.">        } else if (payment.getTransactionRef() == null || payment.getTransactionRef().isBlank()) {</span>
+<span class="fc" id="L148">            long epoch = now.toEpochSecond(ZoneOffset.ofHours(7));</span>
+<span class="fc" id="L149">            payment.setTransactionRef(payment.getMethod().name() + &quot;-&quot; + payment.getId() + &quot;-&quot; + epoch);</span>
+        }
+<span class="fc" id="L151">        return paymentRepository.save(payment);</span>
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Payment cancelPayment(Long paymentId) {
+<span class="fc" id="L156">        Payment payment = paymentRepository.lockById(paymentId)</span>
+<span class="pc" id="L157">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Payment&quot;, paymentId));</span>
+<span class="fc" id="L158">        entities.refresh(payment);</span>
+
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">        if (payment.getStatus() == PaymentStatus.FAILED) {</span>
+<span class="nc" id="L161">            return payment;</span>
+        }
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">        if (payment.getStatus() == PaymentStatus.SUCCEEDED) {</span>
+<span class="fc" id="L164">            throw ApiException.conflict(&quot;PAYMENT_ALREADY_SUCCEEDED&quot;,</span>
+                    &quot;Payment #&quot; + paymentId + &quot; has already succeeded and cannot be cancelled.&quot;);
+        }
+<span class="nc" id="L167">        payment.setStatus(PaymentStatus.FAILED);</span>
+<span class="nc" id="L168">        return paymentRepository.save(payment);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

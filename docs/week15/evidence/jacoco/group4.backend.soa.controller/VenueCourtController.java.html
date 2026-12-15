@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VenueCourtController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">VenueCourtController.java</span></div><h1>VenueCourtController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.enums.CourtStatus;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.SportTypeService;
+import group4.backend.soa.service.VenueService;
+import group4.backend.soa.service.CourtService;
+import group4.backend.soa.entity.Court;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.List;
+
+@RestController
+@RequestMapping(&quot;/venues/{venueId}/courts&quot;)
+@RequiredArgsConstructor
+public class VenueCourtController {
+    private final CourtService courtService;
+    private final VenueService venueService;
+    private final SportTypeService sportTypeService;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;Court&gt;&gt; getCourtsByVenueId(@PathVariable Long venueId) {
+<span class="nc" id="L28">        access.requireVisible(venueService.getVenueById(venueId));</span>
+<span class="nc" id="L29">        List&lt;Court&gt; courts = courtService.getCourtsByVenueId(venueId).stream().filter(access::canSee).toList();</span>
+<span class="nc" id="L30">        return ResponseEntity.ok(courts);</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;Court&gt; createCourt(@PathVariable Long venueId, @RequestBody Court court) {
+<span class="nc" id="L35">        Venue venue = venueService.getVenueById(venueId);</span>
+<span class="nc" id="L36">        access.requireOwner(venue);</span>
+<span class="nc" id="L37">        Validators.validateCourt(court);</span>
+<span class="nc" id="L38">        Long sportTypeId = court.getSportType().getId();</span>
+<span class="nc" id="L39">        court.setSportType(sportTypeService.getSportTypeById(sportTypeId));</span>
+<span class="nc" id="L40">        court.setId(null);</span>
+<span class="nc" id="L41">        court.setName(court.getName().strip());</span>
+<span class="nc bnc" id="L42" title="All 2 branches missed.">        if (court.getDescription() != null) {</span>
+<span class="nc bnc" id="L43" title="All 2 branches missed.">            court.setDescription(court.getDescription().isBlank() ? null : court.getDescription().strip());</span>
+        }
+<span class="nc bnc" id="L45" title="All 2 branches missed.">        if (court.getImageKey() != null) {</span>
+<span class="nc bnc" id="L46" title="All 2 branches missed.">            court.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());</span>
+        }
+<span class="nc bnc" id="L48" title="All 2 branches missed.">        if (court.getSurfaceType() != null) {</span>
+<span class="nc bnc" id="L49" title="All 2 branches missed.">            court.setSurfaceType(court.getSurfaceType().isBlank() ? null : court.getSurfaceType().strip());</span>
+        }
+<span class="nc" id="L51">        court.setVenue(venue);</span>
+<span class="nc bnc" id="L52" title="All 2 branches missed.">        if (court.getStatus() == null) {</span>
+<span class="nc" id="L53">            court.setStatus(CourtStatus.AVAILABLE);</span>
+        }
+<span class="nc" id="L55">        Court createdCourt = courtService.createCourt(court);</span>
+<span class="nc" id="L56">        return ResponseEntity.status(HttpStatus.CREATED).body(createdCourt);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

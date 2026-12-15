@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VenueService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">VenueService.java</span></div><h1>VenueService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.enums.VenueStatus;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.VenueSearch.Filters;
+import group4.backend.soa.repository.VenueRepository;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+public class VenueService {
+    private final VenueRepository venueRepository;
+    private final VenueSearch venueSearch;
+
+    public Page&lt;Venue&gt; getVenues(Filters filters, Pageable pageable) {
+<span class="nc" id="L22">        int page = pageable.getPageNumber();</span>
+<span class="nc" id="L23">        int size = pageable.getPageSize();</span>
+<span class="nc" id="L24">        Validators.validatePagination(page, size);</span>
+<span class="nc" id="L25">        venueSearch.checkFilters(filters);</span>
+<span class="nc" id="L26">        return venueSearch.search(filters, page, size);</span>
+    }
+
+    public Page&lt;Venue&gt; getVenuesByCityAndStatus(String city, VenueStatus status, Pageable pageable) {
+<span class="nc" id="L30">        Page&lt;Venue&gt; venues = venueRepository.findByCityAndStatus(city, status, pageable);</span>
+<span class="nc bnc" id="L31" title="All 2 branches missed.">        if (venues.isEmpty()) {</span>
+<span class="nc" id="L32">            throw AccessRules.notFound(&quot;Venue&quot;);</span>
+        }
+<span class="nc" id="L34">        return venues;</span>
+    }
+
+    public Page&lt;Venue&gt; getVenuesByCityAndDistrictAndStatus(String city, String district, VenueStatus status, Pageable pageable) {
+<span class="nc" id="L38">        Page&lt;Venue&gt; venues = venueRepository.findByCityAndDistrictAndStatus(city, district, status, pageable);</span>
+<span class="nc bnc" id="L39" title="All 2 branches missed.">        if (venues.isEmpty()) {</span>
+<span class="nc" id="L40">            throw AccessRules.notFound(&quot;Venue&quot;);</span>
+        }
+<span class="nc" id="L42">        return venues;</span>
+    }
+
+    public Venue getVenueById(Long id) {
+<span class="nc" id="L46">        return venueRepository.findById(id)</span>
+<span class="nc" id="L47">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, id));</span>
+    }
+
+    public List&lt;Venue&gt; getVenuesByOwnerId(Long ownerId) {
+<span class="nc" id="L51">        return venueRepository.findByOwnerId(ownerId);</span>
+    }
+
+    public Venue createVenue(Venue venue) {
+<span class="nc" id="L55">        return venueRepository.save(venue);</span>
+    }
+
+    public Venue updateVenue(Long id, Venue venue) {
+<span class="nc" id="L59">        Venue existingVenue = venueRepository.findById(id)</span>
+<span class="nc" id="L60">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, id));</span>
+<span class="nc bnc" id="L61" title="All 2 branches missed.">        if (venue.getName() != null) {</span>
+<span class="nc" id="L62">            existingVenue.setName(venue.getName().strip());</span>
+        }
+<span class="nc bnc" id="L64" title="All 2 branches missed.">        if (venue.getAddress() != null) {</span>
+<span class="nc" id="L65">            existingVenue.setAddress(venue.getAddress().strip());</span>
+        }
+<span class="nc bnc" id="L67" title="All 2 branches missed.">        if (venue.getDistrict() != null) {</span>
+<span class="nc" id="L68">            existingVenue.setDistrict(venue.getDistrict().strip());</span>
+        }
+<span class="nc bnc" id="L70" title="All 2 branches missed.">        if (venue.getCity() != null) {</span>
+<span class="nc" id="L71">            existingVenue.setCity(venue.getCity().strip());</span>
+        }
+<span class="nc bnc" id="L73" title="All 2 branches missed.">        if (venue.getDescription() != null) {</span>
+<span class="nc" id="L74">            existingVenue.setDescription(venue.getDescription().strip());</span>
+        }
+<span class="nc bnc" id="L76" title="All 2 branches missed.">        if (venue.getOpenTime() != null) {</span>
+<span class="nc" id="L77">            existingVenue.setOpenTime(venue.getOpenTime());</span>
+        }
+<span class="nc bnc" id="L79" title="All 2 branches missed.">        if (venue.getCloseTime() != null) {</span>
+<span class="nc" id="L80">            existingVenue.setCloseTime(venue.getCloseTime());</span>
+        }
+<span class="nc bnc" id="L82" title="All 2 branches missed.">        if (venue.getStatus() != null) {</span>
+<span class="nc" id="L83">            existingVenue.setStatus(venue.getStatus());</span>
+        }
+<span class="nc bnc" id="L85" title="All 2 branches missed.">        if (venue.getAmenities() != null) {</span>
+<span class="nc" id="L86">            existingVenue.setAmenities(venue.getAmenities());</span>
+        }
+<span class="nc bnc" id="L88" title="All 2 branches missed.">        if (venue.getImageKey() != null) {</span>
+<span class="nc bnc" id="L89" title="All 2 branches missed.">            existingVenue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());</span>
+        }
+<span class="nc bnc" id="L91" title="All 2 branches missed.">        if (venue.getLatitude() != null) {</span>
+<span class="nc" id="L92">            existingVenue.setLatitude(venue.getLatitude());</span>
+        }
+<span class="nc bnc" id="L94" title="All 2 branches missed.">        if (venue.getLongitude() != null) {</span>
+<span class="nc" id="L95">            existingVenue.setLongitude(venue.getLongitude());</span>
+        }
+<span class="nc bnc" id="L97" title="All 2 branches missed.">        if (venue.getDepositPercent() != null) {</span>
+<span class="nc" id="L98">            existingVenue.setDepositPercent(venue.getDepositPercent());</span>
+        }
+<span class="nc bnc" id="L100" title="All 2 branches missed.">        if (venue.getCancellationPolicy() != null) {</span>
+<span class="nc" id="L101">            existingVenue.setCancellationPolicy(</span>
+<span class="nc bnc" id="L102" title="All 2 branches missed.">                    venue.getCancellationPolicy().isBlank() ? null : venue.getCancellationPolicy().strip());</span>
+        }
+<span class="nc" id="L104">        return venueRepository.save(existingVenue);</span>
+    }
+
+    public void deleteVenue(Long id) {
+<span class="nc" id="L108">        Venue venue = venueRepository.findById(id)</span>
+<span class="nc" id="L109">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, id));</span>
+<span class="nc" id="L110">        venueRepository.delete(venue);</span>
+<span class="nc" id="L111">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

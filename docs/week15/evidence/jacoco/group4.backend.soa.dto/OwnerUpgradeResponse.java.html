@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OwnerUpgradeResponse.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.dto</a> &gt; <span class="el_source">OwnerUpgradeResponse.java</span></div><h1>OwnerUpgradeResponse.java</h1><pre class="source lang-java linenums">package group4.backend.soa.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import group4.backend.soa.entity.OwnerUpgradeRequest;
+import group4.backend.soa.enums.OwnerRequestStatus;
+import java.time.LocalDateTime;
+
+<span class="fc" id="L8">public record OwnerUpgradeResponse(</span>
+        Long id,
+        Long userId,
+        String userEmail,
+        String userFullName,
+        String userRole,
+        String applicantFullName,
+        String applicantEmail,
+        String applicantPhone,
+        String businessName,
+        String phone,
+        String note,
+        String businessLicenseNumber,
+        String sportsLicenseNumber,
+        String bankName,
+        String bankAccountHolder,
+        boolean kycComplete,
+        String idCardNumberMasked,
+        String bankAccountNumberMasked,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        String idCardNumber,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        String bankAccountNumber,
+        OwnerRequestStatus status,
+        Long reviewedBy,
+        String reviewNote,
+        LocalDateTime createdAt,
+        LocalDateTime reviewedAt
+) {
+    public static OwnerUpgradeResponse from(OwnerUpgradeRequest request) {
+<span class="nc" id="L38">        return forApplicant(request);</span>
+    }
+
+    public static OwnerUpgradeResponse forApplicant(OwnerUpgradeRequest request) {
+<span class="fc" id="L42">        return build(request, false);</span>
+    }
+
+    public static OwnerUpgradeResponse forAdmin(OwnerUpgradeRequest request) {
+<span class="fc" id="L46">        return build(request, true);</span>
+    }
+
+    private static OwnerUpgradeResponse build(OwnerUpgradeRequest request, boolean includeSensitivePii) {
+<span class="fc" id="L50">        var u = request.getUser();</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        boolean kycComplete = isPresent(request.getIdCardNumber())</span>
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">                &amp;&amp; isPresent(request.getBusinessLicenseNumber())</span>
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">                &amp;&amp; isPresent(request.getBankName())</span>
+<span class="pc bpc" id="L54" title="1 of 2 branches missed.">                &amp;&amp; isPresent(request.getBankAccountNumber())</span>
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">                &amp;&amp; isPresent(request.getBankAccountHolder());</span>
+<span class="fc" id="L56">        return new OwnerUpgradeResponse(</span>
+<span class="fc" id="L57">                request.getId(),</span>
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">                u != null ? u.getId() : null,</span>
+<span class="pc bpc" id="L59" title="1 of 2 branches missed.">                u != null ? u.getEmail() : null,</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                u != null ? u.getFullName() : null,</span>
+<span class="pc bpc" id="L61" title="2 of 4 branches missed.">                u != null &amp;&amp; u.getRole() != null ? u.getRole().name() : null,</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">                u != null ? u.getFullName() : null,</span>
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">                u != null ? u.getEmail() : null,</span>
+<span class="pc bpc" id="L64" title="1 of 2 branches missed.">                u != null ? u.getPhone() : null,</span>
+<span class="fc" id="L65">                request.getBusinessName(),</span>
+<span class="fc" id="L66">                request.getPhone(),</span>
+<span class="fc" id="L67">                request.getNote(),</span>
+<span class="fc" id="L68">                request.getBusinessLicenseNumber(),</span>
+<span class="fc" id="L69">                request.getSportsLicenseNumber(),</span>
+<span class="fc" id="L70">                request.getBankName(),</span>
+<span class="fc" id="L71">                request.getBankAccountHolder(),</span>
+                kycComplete,
+<span class="fc" id="L73">                maskTrailingFour(request.getIdCardNumber()),</span>
+<span class="fc" id="L74">                maskTrailingFour(request.getBankAccountNumber()),</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                includeSensitivePii ? request.getIdCardNumber() : null,</span>
+<span class="fc bfc" id="L76" title="All 2 branches covered.">                includeSensitivePii ? request.getBankAccountNumber() : null,</span>
+<span class="fc" id="L77">                request.getStatus(),</span>
+<span class="fc" id="L78">                request.getReviewedBy(),</span>
+<span class="fc" id="L79">                request.getReviewNote(),</span>
+<span class="fc" id="L80">                request.getCreatedAt(),</span>
+<span class="fc" id="L81">                request.getReviewedAt()</span>
+        );
+    }
+
+    public static String maskTrailingFour(String value) {
+<span class="pc bpc" id="L86" title="1 of 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="fc" id="L87">            return null;</span>
+        }
+<span class="fc" id="L89">        String trimmed = value.strip();</span>
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">        if (trimmed.length() &lt;= 4) {</span>
+<span class="nc" id="L91">            return &quot;*&quot;.repeat(trimmed.length());</span>
+        }
+<span class="fc" id="L93">        return &quot;*&quot;.repeat(trimmed.length() - 4) + trimmed.substring(trimmed.length() - 4);</span>
+    }
+
+    private static boolean isPresent(String value) {
+<span class="pc bpc" id="L97" title="1 of 4 branches missed.">        return value != null &amp;&amp; !value.isBlank();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

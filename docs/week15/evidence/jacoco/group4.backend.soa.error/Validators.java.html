@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Validators.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.error</a> &gt; <span class="el_source">Validators.java</span></div><h1>Validators.java</h1><pre class="source lang-java linenums">package group4.backend.soa.error;
+
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.controller.BookingController.Create;
+import group4.backend.soa.entity.Court;
+import group4.backend.soa.entity.SportType;
+import group4.backend.soa.entity.Venue;
+import java.math.BigDecimal;
+
+import java.util.List;
+
+import java.util.ArrayList;
+
+<span class="nc" id="L14">public class Validators {</span>
+    public static final int DEFAULT_PAGE = 0;
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
+
+    public static void validatePagination(int page, int size) {
+<span class="nc" id="L20">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="nc bnc" id="L21" title="All 2 branches missed.">        if (page &lt; 0) {</span>
+<span class="nc" id="L22">            errors.add(FieldError.of(&quot;page&quot;, &quot;Min&quot;, &quot;page must be greater than or equal to 0.&quot;, page));</span>
+        }
+<span class="nc bnc" id="L24" title="All 4 branches missed.">        if (size &lt; 1 || size &gt; MAX_PAGE_SIZE) {</span>
+<span class="nc" id="L25">            errors.add(FieldError.of(&quot;size&quot;, &quot;Range&quot;, &quot;size must be between 1 and &quot; + MAX_PAGE_SIZE + &quot;.&quot;, size));</span>
+        }
+<span class="nc bnc" id="L27" title="All 2 branches missed.">        if (!errors.isEmpty()) {</span>
+<span class="nc" id="L28">            throw ApiException.badRequest(&quot;INVALID_PAGINATION&quot;,</span>
+<span class="nc bnc" id="L29" title="All 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="nc" id="L30">                            : &quot;Invalid pagination parameters: page must be &gt;= 0 and size must be between 1 and &quot; + MAX_PAGE_SIZE + &quot;.&quot;,</span>
+                    errors);
+        }
+<span class="nc" id="L33">    }</span>
+
+    public static void validateBooking(Create input, String requestKey) {
+<span class="fc" id="L36">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="pc bpc" id="L37" title="1 of 6 branches missed.">        if (input.court() == null || input.court().id() == null || input.court().id() &lt;= 0) {</span>
+<span class="fc" id="L38">            errors.add(FieldError.of(&quot;court.id&quot;, &quot;INVALID_COURT_ID&quot;,</span>
+                    &quot;court.id is required and must be a positive integer.&quot;,
+<span class="fc bfc" id="L40" title="All 2 branches covered.">                    input.court() == null ? null : input.court().id()));</span>
+        }
+<span class="fc bfc" id="L42" title="All 4 branches covered.">        if (input.startTime() == null || input.startTime().isBlank()) {</span>
+<span class="fc" id="L43">            errors.add(FieldError.of(&quot;startTime&quot;, &quot;REQUIRED&quot;,</span>
+                    &quot;startTime is required (ISO-8601 date-time, e.g. 2030-01-02T17:00:00+07:00).&quot;));
+        }
+<span class="pc bpc" id="L46" title="1 of 4 branches missed.">        if (input.endTime() == null || input.endTime().isBlank()) {</span>
+<span class="fc" id="L47">            errors.add(FieldError.of(&quot;endTime&quot;, &quot;REQUIRED&quot;,</span>
+                    &quot;endTime is required (ISO-8601 date-time, e.g. 2030-01-02T18:00:00+07:00).&quot;));
+        }
+<span class="pc bpc" id="L50" title="1 of 4 branches missed.">        if (requestKey != null &amp;&amp; !requestKey.matches(&quot;[A-Za-z0-9._:-]{1,64}&quot;)) {</span>
+<span class="fc" id="L51">            errors.add(FieldError.of(&quot;Idempotency-Key&quot;, &quot;INVALID_IDEMPOTENCY_KEY&quot;,</span>
+                    &quot;Idempotency-Key must be 1 to 64 characters matching [A-Za-z0-9._:-].&quot;, requestKey));
+        }
+<span class="pc bpc" id="L54" title="1 of 4 branches missed.">        if (input.note() != null &amp;&amp; input.note().strip().length() &gt; 500) {</span>
+<span class="nc" id="L55">            errors.add(FieldError.of(&quot;note&quot;, &quot;Size&quot;, &quot;note must not exceed 500 characters.&quot;));</span>
+        }
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        if (!errors.isEmpty()) {</span>
+<span class="fc" id="L58">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;,</span>
+<span class="pc bpc" id="L59" title="1 of 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="fc" id="L60">                            : &quot;Booking request has &quot; + errors.size() + &quot; invalid or missing field(s).&quot;,</span>
+                    errors);
+        }
+<span class="fc" id="L63">    }</span>
+
+    public static void validateCourt(Court court) {
+<span class="fc" id="L66">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="pc bpc" id="L67" title="2 of 4 branches missed.">        if (court.getName() == null || court.getName().isBlank()) {</span>
+<span class="nc" id="L68">            errors.add(FieldError.of(&quot;name&quot;, &quot;NotBlank&quot;, &quot;Court name is required.&quot;));</span>
+        }
+<span class="pc bpc" id="L70" title="3 of 6 branches missed.">        if (court.getSportType() == null || court.getSportType().getId() == null || court.getSportType().getId() &lt;= 0) {</span>
+<span class="nc" id="L71">            errors.add(FieldError.of(&quot;sportType.id&quot;, &quot;REQUIRED&quot;,</span>
+                    &quot;sportType.id is required and must be a positive integer.&quot;,
+<span class="nc bnc" id="L73" title="All 2 branches missed.">                    court.getSportType() == null ? null : court.getSportType().getId()));</span>
+        }
+<span class="fc" id="L75">        validateCourtMetadata(</span>
+<span class="fc" id="L76">                court.getTeamSize(),</span>
+<span class="fc" id="L77">                court.getDescription(),</span>
+<span class="fc" id="L78">                court.getImageKey(),</span>
+<span class="fc" id="L79">                court.getSurfaceType(),</span>
+<span class="fc" id="L80">                court.getWeekendPricePerHour(),</span>
+                errors);
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">        if (!errors.isEmpty()) {</span>
+<span class="nc" id="L83">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;,</span>
+<span class="nc bnc" id="L84" title="All 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="nc" id="L85">                            : &quot;Court request has &quot; + errors.size() + &quot; invalid or missing field(s).&quot;,</span>
+                    errors);
+        }
+<span class="fc" id="L88">    }</span>
+
+    public static void validateSportType(SportType sportType) {
+<span class="nc bnc" id="L91" title="All 4 branches missed.">        if (sportType.getName() == null || sportType.getName().isBlank()) {</span>
+<span class="nc" id="L92">            String message = &quot;Sport type name is required.&quot;;</span>
+<span class="nc" id="L93">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, message,</span>
+<span class="nc" id="L94">                    FieldError.of(&quot;name&quot;, &quot;NotBlank&quot;, message, sportType.getName()));</span>
+        }
+<span class="nc" id="L96">    }</span>
+
+    public static void validateVenue(Venue venue) {
+<span class="fc" id="L99">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="pc bpc" id="L100" title="2 of 4 branches missed.">        if (venue.getName() == null || venue.getName().isBlank()) {</span>
+<span class="nc" id="L101">            errors.add(FieldError.of(&quot;name&quot;, &quot;NotBlank&quot;, &quot;Venue name is required.&quot;));</span>
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">        } else if (venue.getName().strip().length() &gt; 255) {</span>
+<span class="nc" id="L103">            errors.add(FieldError.of(&quot;name&quot;, &quot;Size&quot;, &quot;Venue name must not exceed 255 characters.&quot;));</span>
+        }
+<span class="pc bpc" id="L105" title="3 of 4 branches missed.">        if (venue.getOpenTime() != null &amp;&amp; venue.getCloseTime() != null</span>
+<span class="nc bnc" id="L106" title="All 2 branches missed.">                &amp;&amp; !venue.getCloseTime().isAfter(venue.getOpenTime())) {</span>
+<span class="nc" id="L107">            errors.add(FieldError.of(&quot;closeTime&quot;, &quot;INVALID_TIME_RANGE&quot;,</span>
+<span class="nc" id="L108">                    &quot;closeTime (&quot; + venue.getCloseTime() + &quot;) must be after openTime (&quot; + venue.getOpenTime() + &quot;).&quot;,</span>
+<span class="nc" id="L109">                    venue.getCloseTime().toString()));</span>
+        }
+<span class="pc bpc" id="L111" title="2 of 4 branches missed.">        if (venue.getImageKey() != null &amp;&amp; venue.getImageKey().strip().length() &gt; 64) {</span>
+<span class="nc" id="L112">            errors.add(FieldError.of(&quot;imageKey&quot;, &quot;Size&quot;,</span>
+<span class="nc" id="L113">                    &quot;imageKey must not exceed 64 characters.&quot;, venue.getImageKey()));</span>
+        }
+<span class="pc bpc" id="L115" title="1 of 2 branches missed.">        if (venue.getAmenities() != null) {</span>
+<span class="pc bpc" id="L116" title="1 of 2 branches missed.">            if (venue.getAmenities().size() &gt; 20) {</span>
+<span class="nc" id="L117">                errors.add(FieldError.of(&quot;amenities&quot;, &quot;Size&quot;, &quot;amenities must not contain more than 20 items.&quot;));</span>
+            } else {
+<span class="fc bfc" id="L119" title="All 2 branches covered.">                for (String item : venue.getAmenities()) {</span>
+<span class="pc bpc" id="L120" title="2 of 4 branches missed.">                    if (item == null || !item.strip().matches(&quot;[A-Za-z0-9_-]{1,32}&quot;)) {</span>
+<span class="nc" id="L121">                        errors.add(FieldError.of(&quot;amenities&quot;, &quot;Pattern&quot;,</span>
+                                &quot;Each amenity key must be 1 to 32 characters matching [A-Za-z0-9_-].&quot;, item));
+<span class="nc" id="L123">                        break;</span>
+                    }
+<span class="fc" id="L125">                }</span>
+            }
+        }
+<span class="pc bpc" id="L128" title="3 of 4 branches missed.">        if (venue.getLatitude() != null &amp;&amp; (Double.isNaN(venue.getLatitude())</span>
+<span class="nc bnc" id="L129" title="All 4 branches missed.">                || venue.getLatitude() &lt; -90.0 || venue.getLatitude() &gt; 90.0)) {</span>
+<span class="nc" id="L130">            errors.add(FieldError.of(&quot;latitude&quot;, &quot;Range&quot;,</span>
+<span class="nc" id="L131">                    &quot;latitude must be between -90.0 and 90.0.&quot;, venue.getLatitude()));</span>
+        }
+<span class="pc bpc" id="L133" title="3 of 4 branches missed.">        if (venue.getLongitude() != null &amp;&amp; (Double.isNaN(venue.getLongitude())</span>
+<span class="nc bnc" id="L134" title="All 4 branches missed.">                || venue.getLongitude() &lt; -180.0 || venue.getLongitude() &gt; 180.0)) {</span>
+<span class="nc" id="L135">            errors.add(FieldError.of(&quot;longitude&quot;, &quot;Range&quot;,</span>
+<span class="nc" id="L136">                    &quot;longitude must be between -180.0 and 180.0.&quot;, venue.getLongitude()));</span>
+        }
+<span class="pc bpc" id="L138" title="5 of 6 branches missed.">        if (venue.getDepositPercent() != null &amp;&amp; (venue.getDepositPercent() &lt; 0 || venue.getDepositPercent() &gt; 100)) {</span>
+<span class="nc" id="L139">            errors.add(FieldError.of(&quot;depositPercent&quot;, &quot;Range&quot;,</span>
+<span class="nc" id="L140">                    &quot;depositPercent must be between 0 and 100.&quot;, venue.getDepositPercent()));</span>
+        }
+<span class="pc bpc" id="L142" title="3 of 4 branches missed.">        if (venue.getCancellationPolicy() != null &amp;&amp; venue.getCancellationPolicy().strip().length() &gt; 1000) {</span>
+<span class="nc" id="L143">            errors.add(FieldError.of(&quot;cancellationPolicy&quot;, &quot;Size&quot;,</span>
+                    &quot;cancellationPolicy must not exceed 1000 characters.&quot;));
+        }
+<span class="pc bpc" id="L146" title="1 of 2 branches missed.">        if (!errors.isEmpty()) {</span>
+<span class="nc" id="L147">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;,</span>
+<span class="nc bnc" id="L148" title="All 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="nc" id="L149">                            : &quot;Venue validation failed for &quot; + errors.size() + &quot; field(s).&quot;,</span>
+                    errors);
+        }
+<span class="fc" id="L152">    }</span>
+
+    public static void validateCourtOptionalMetadata(Court court) {
+<span class="fc" id="L155">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="fc" id="L156">        validateCourtMetadata(</span>
+<span class="fc" id="L157">                court.getTeamSize(),</span>
+<span class="fc" id="L158">                court.getDescription(),</span>
+<span class="fc" id="L159">                court.getImageKey(),</span>
+<span class="fc" id="L160">                court.getSurfaceType(),</span>
+<span class="fc" id="L161">                court.getWeekendPricePerHour(),</span>
+                errors);
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">        if (!errors.isEmpty()) {</span>
+<span class="nc" id="L164">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;,</span>
+<span class="nc bnc" id="L165" title="All 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="nc" id="L166">                            : &quot;Court request has &quot; + errors.size() + &quot; invalid field(s).&quot;,</span>
+                    errors);
+        }
+<span class="fc" id="L169">    }</span>
+
+    private static void validateCourtMetadata(Integer teamSize, String description, String imageKey,
+                                              String surfaceType, BigDecimal weekendPricePerHour,
+                                              List&lt;FieldError&gt; errors) {
+<span class="pc bpc" id="L174" title="5 of 6 branches missed.">        if (teamSize != null &amp;&amp; (teamSize &lt;= 0 || teamSize &gt; 50)) {</span>
+<span class="nc" id="L175">            errors.add(FieldError.of(&quot;teamSize&quot;, &quot;Range&quot;, &quot;teamSize must be between 1 and 50.&quot;, teamSize));</span>
+        }
+<span class="pc bpc" id="L177" title="1 of 4 branches missed.">        if (description != null &amp;&amp; description.strip().length() &gt; 2000) {</span>
+<span class="nc" id="L178">            errors.add(FieldError.of(&quot;description&quot;, &quot;Size&quot;, &quot;description must not exceed 2000 characters.&quot;));</span>
+        }
+<span class="pc bpc" id="L180" title="1 of 4 branches missed.">        if (imageKey != null &amp;&amp; imageKey.strip().length() &gt; 64) {</span>
+<span class="nc" id="L181">            errors.add(FieldError.of(&quot;imageKey&quot;, &quot;Size&quot;, &quot;imageKey must not exceed 64 characters.&quot;, imageKey));</span>
+        }
+<span class="pc bpc" id="L183" title="3 of 4 branches missed.">        if (surfaceType != null &amp;&amp; surfaceType.strip().length() &gt; 100) {</span>
+<span class="nc" id="L184">            errors.add(FieldError.of(&quot;surfaceType&quot;, &quot;Size&quot;, &quot;surfaceType must not exceed 100 characters.&quot;, surfaceType));</span>
+        }
+<span class="pc bpc" id="L186" title="3 of 4 branches missed.">        if (weekendPricePerHour != null &amp;&amp; (weekendPricePerHour.signum() &lt; 0</span>
+<span class="nc bnc" id="L187" title="All 2 branches missed.">                || weekendPricePerHour.compareTo(BigDecimal.valueOf(100_000_000)) &gt; 0</span>
+<span class="nc bnc" id="L188" title="All 2 branches missed.">                || weekendPricePerHour.stripTrailingZeros().scale() &gt; 0)) {</span>
+<span class="nc" id="L189">            errors.add(FieldError.of(&quot;weekendPricePerHour&quot;, &quot;Range&quot;,</span>
+                    &quot;weekendPricePerHour must be a whole integer between 0 and 100,000,000 VND.&quot;,
+                    weekendPricePerHour));
+        }
+<span class="fc" id="L193">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

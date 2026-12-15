@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CloudinaryRentalPhotos.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">CloudinaryRentalPhotos.java</span></div><h1>CloudinaryRentalPhotos.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.dto.AddonModels;
+import group4.backend.soa.error.ApiException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriUtils;
+import tools.jackson.databind.JsonNode;
+
+@Component
+class CloudinaryRentalPhotos {
+    private static final String DELIVERY_TYPE = &quot;authenticated&quot;;
+<span class="fc" id="L37">    private static final Duration LINK_LIFETIME = Duration.ofMinutes(5);</span>
+    static final int MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+    private final Clock clock;
+    private final RestClient http;
+    private final String folder;
+    private final URI imageApi;
+    private final String apiKey;
+    private final String apiSecret;
+
+    @Autowired
+    CloudinaryRentalPhotos(@Value(&quot;${CLOUDINARY_URL:}&quot;) String config,
+                           @Value(&quot;${APP_CLOUDINARY_ASSET_FOLDER:rental-photos}&quot;) String folder,
+                           Clock clock) {
+<span class="nc" id="L51">        this(config, folder, clock, createHttpClient());</span>
+<span class="nc" id="L52">    }</span>
+
+<span class="fc" id="L54">    CloudinaryRentalPhotos(String config, String folder, Clock clock, RestClient http) {</span>
+<span class="fc" id="L55">        this.clock = clock;</span>
+<span class="fc" id="L56">        this.http = http;</span>
+<span class="fc" id="L57">        this.folder = folder;</span>
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        if (config.isBlank()) {</span>
+<span class="nc" id="L59">            imageApi = null;</span>
+<span class="nc" id="L60">            apiKey = null;</span>
+<span class="nc" id="L61">            apiSecret = null;</span>
+<span class="nc" id="L62">            return;</span>
+        }
+
+        URI uri;
+        try {
+<span class="fc" id="L67">            uri = URI.create(config.trim());</span>
+<span class="nc" id="L68">        } catch (IllegalArgumentException invalid) {</span>
+<span class="nc" id="L69">            throw invalidConfig();</span>
+<span class="fc" id="L70">        }</span>
+<span class="fc" id="L71">        String authority = uri.getRawAuthority();</span>
+<span class="pc bpc" id="L72" title="3 of 6 branches missed.">        if (!&quot;cloudinary&quot;.equals(uri.getScheme()) || authority == null || !uri.getPath().isEmpty()</span>
+<span class="pc bpc" id="L73" title="2 of 4 branches missed.">                || uri.getQuery() != null || uri.getFragment() != null) {</span>
+<span class="nc" id="L74">            throw invalidConfig();</span>
+        }
+<span class="fc" id="L76">        int separator = authority.lastIndexOf('@');</span>
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">        if (separator &lt; 0) {</span>
+<span class="nc" id="L78">            throw invalidConfig();</span>
+        }
+<span class="fc" id="L80">        String cloudName = authority.substring(separator + 1);</span>
+<span class="fc" id="L81">        String[] keys = authority.substring(0, separator).split(&quot;:&quot;, 2);</span>
+<span class="pc bpc" id="L82" title="3 of 6 branches missed.">        if (!cloudName.matches(&quot;[a-zA-Z0-9_-]+&quot;) || keys.length != 2 || keys[0].isBlank()</span>
+<span class="pc bpc" id="L83" title="2 of 4 branches missed.">                || keys[1].isBlank() || folder.isBlank()) {</span>
+<span class="nc" id="L84">            throw invalidConfig();</span>
+        }
+<span class="fc" id="L86">        apiKey = UriUtils.decode(keys[0], StandardCharsets.UTF_8);</span>
+<span class="fc" id="L87">        apiSecret = UriUtils.decode(keys[1], StandardCharsets.UTF_8);</span>
+<span class="fc" id="L88">        imageApi = URI.create(&quot;https://api.cloudinary.com/v1_1/&quot; + cloudName + &quot;/image/&quot;);</span>
+<span class="fc" id="L89">    }</span>
+
+    void upload(String publicId, AddonModels.PhotoContent photo) {
+<span class="fc" id="L92">        requireConfigured();</span>
+<span class="fc" id="L93">        var parameters = new TreeMap&lt;&gt;(Map.of(</span>
+                &quot;asset_folder&quot;, folder,
+                &quot;overwrite&quot;, &quot;false&quot;,
+                &quot;public_id&quot;, publicId,
+<span class="fc" id="L97">                &quot;timestamp&quot;, Long.toString(clock.instant().getEpochSecond()),</span>
+                &quot;type&quot;, DELIVERY_TYPE));
+<span class="fc" id="L99">        sign(parameters);</span>
+
+<span class="fc" id="L101">        var body = new LinkedMultiValueMap&lt;String, Object&gt;();</span>
+<span class="fc" id="L102">        parameters.forEach(body::add);</span>
+<span class="fc" id="L103">        var fileHeaders = new HttpHeaders();</span>
+<span class="fc" id="L104">        fileHeaders.setContentDispositionFormData(&quot;file&quot;, &quot;rental-photo.&quot; + format(photo.contentType()));</span>
+<span class="fc" id="L105">        fileHeaders.setContentType(MediaType.parseMediaType(photo.contentType()));</span>
+<span class="fc" id="L106">        body.add(&quot;file&quot;, new HttpEntity&lt;&gt;(new ByteArrayResource(photo.bytes()), fileHeaders));</span>
+
+        try {
+<span class="fc" id="L109">            var result = http.post().uri(imageApi.resolve(&quot;upload&quot;))</span>
+<span class="fc" id="L110">                    .contentType(MediaType.MULTIPART_FORM_DATA).body(body).retrieve().body(JsonNode.class);</span>
+<span class="pc bpc" id="L111" title="2 of 4 branches missed.">            if (result == null || !publicId.equals(result.path(&quot;public_id&quot;).asString())</span>
+<span class="pc bpc" id="L112" title="1 of 2 branches missed.">                    || !DELIVERY_TYPE.equals(result.path(&quot;type&quot;).asString())</span>
+<span class="pc bpc" id="L113" title="1 of 2 branches missed.">                    || !format(photo.contentType()).equals(result.path(&quot;format&quot;).asString())) {</span>
+<span class="nc" id="L114">                throw storageError(&quot;Cloudinary returned an unexpected image reference&quot;);</span>
+            }
+<span class="fc" id="L116">        } catch (RestClientException failure) {</span>
+<span class="fc" id="L117">            throw storageError(&quot;Cloudinary could not upload the image&quot;);</span>
+<span class="fc" id="L118">        }</span>
+<span class="fc" id="L119">    }</span>
+
+    AddonModels.PhotoLink link(String publicId, String contentType) {
+<span class="fc" id="L122">        requireConfigured();</span>
+<span class="fc" id="L123">        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);</span>
+<span class="fc" id="L124">        Instant expiresAt = now.plus(LINK_LIFETIME);</span>
+<span class="fc" id="L125">        var parameters = new TreeMap&lt;&gt;(Map.of(</span>
+                &quot;public_id&quot;, publicId,
+<span class="fc" id="L127">                &quot;format&quot;, format(contentType),</span>
+                &quot;type&quot;, DELIVERY_TYPE,
+<span class="fc" id="L129">                &quot;timestamp&quot;, Long.toString(now.getEpochSecond()),</span>
+<span class="fc" id="L130">                &quot;expires_at&quot;, Long.toString(expiresAt.getEpochSecond())));</span>
+<span class="fc" id="L131">        sign(parameters);</span>
+
+<span class="fc" id="L133">        String query = parameters.entrySet().stream()</span>
+<span class="fc" id="L134">                .map(entry -&gt; entry.getKey() + &quot;=&quot; + URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8))</span>
+<span class="fc" id="L135">                .collect(Collectors.joining(&quot;&amp;&quot;));</span>
+<span class="fc" id="L136">        return new AddonModels.PhotoLink(URI.create(imageApi.resolve(&quot;download&quot;) + &quot;?&quot; + query), expiresAt);</span>
+    }
+
+    byte[] download(String publicId, String contentType) {
+<span class="fc" id="L140">        var link = link(publicId, contentType);</span>
+        try {
+<span class="fc" id="L142">            return http.get().uri(link.url()).exchange((request, response) -&gt; {</span>
+<span class="fc" id="L143">                var receivedType = response.getHeaders().getContentType();</span>
+<span class="pc bpc" id="L144" title="2 of 4 branches missed.">                if (!response.getStatusCode().is2xxSuccessful() || receivedType == null</span>
+<span class="pc bpc" id="L145" title="1 of 2 branches missed.">                        || !(MediaType.parseMediaType(contentType).isCompatibleWith(receivedType)</span>
+<span class="pc bpc" id="L146" title="1 of 2 branches missed.">                        || MediaType.APPLICATION_OCTET_STREAM.equals(receivedType))) {</span>
+<span class="nc" id="L147">                    throw storageError(&quot;Cloudinary could not return the image&quot;);</span>
+                }
+<span class="fc" id="L149">                byte[] bytes = response.getBody().readNBytes(MAX_IMAGE_BYTES + 1);</span>
+<span class="pc bpc" id="L150" title="2 of 4 branches missed.">                if (bytes.length == 0 || bytes.length &gt; MAX_IMAGE_BYTES) {</span>
+<span class="nc" id="L151">                    throw storageError(&quot;Cloudinary returned an invalid image size&quot;);</span>
+                }
+<span class="fc" id="L153">                return bytes;</span>
+            });
+<span class="nc" id="L155">        } catch (RestClientException failure) {</span>
+<span class="nc" id="L156">            throw storageError(&quot;Cloudinary could not download the image&quot;);</span>
+        }
+    }
+
+    static String sha256(byte[] value) {
+        try {
+<span class="fc" id="L162">            return HexFormat.of().formatHex(MessageDigest.getInstance(&quot;SHA-256&quot;).digest(value));</span>
+<span class="nc" id="L163">        } catch (NoSuchAlgorithmException impossible) {</span>
+<span class="nc" id="L164">            throw new IllegalStateException(&quot;SHA-256 is required&quot;, impossible);</span>
+        }
+    }
+
+    private void sign(TreeMap&lt;String, String&gt; parameters) {
+<span class="fc" id="L169">        String sorted = parameters.entrySet().stream()</span>
+<span class="fc" id="L170">                .map(entry -&gt; entry.getKey() + &quot;=&quot; + entry.getValue()).collect(Collectors.joining(&quot;&amp;&quot;));</span>
+<span class="fc" id="L171">        parameters.put(&quot;signature&quot;, sha256((sorted + apiSecret).getBytes(StandardCharsets.UTF_8)));</span>
+<span class="fc" id="L172">        parameters.put(&quot;api_key&quot;, apiKey);</span>
+<span class="fc" id="L173">    }</span>
+
+    private static String format(String contentType) {
+<span class="pc bpc" id="L176" title="2 of 3 branches missed.">        return switch (contentType) {</span>
+<span class="nc" id="L177">            case &quot;image/jpeg&quot; -&gt; &quot;jpg&quot;;</span>
+<span class="fc" id="L178">            case &quot;image/png&quot; -&gt; &quot;png&quot;;</span>
+<span class="nc" id="L179">            default -&gt; throw storageError(&quot;Unsupported stored image type&quot;);</span>
+        };
+    }
+
+    private void requireConfigured() {
+<span class="pc bpc" id="L184" title="1 of 2 branches missed.">        if (imageApi == null) {</span>
+<span class="nc" id="L185">            throw ApiException.serviceUnavailable(&quot;STORAGE_NOT_CONFIGURED&quot;,</span>
+                    &quot;Rental photo storage is not configured on the server.&quot;);
+        }
+<span class="fc" id="L188">    }</span>
+
+    private static ResponseStatusException storageError(String message) {
+<span class="fc" id="L191">        return ApiException.badGateway(&quot;UPSTREAM_STORAGE_ERROR&quot;, message);</span>
+    }
+
+    private static IllegalStateException invalidConfig() {
+<span class="nc" id="L195">        return new IllegalStateException(&quot;Set CLOUDINARY_URL to cloudinary://&lt;API_KEY&gt;:&lt;API_SECRET&gt;@&lt;CLOUD_NAME&gt;&quot;);</span>
+    }
+
+    private static RestClient createHttpClient() {
+<span class="nc" id="L199">        var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();</span>
+<span class="nc" id="L200">        var factory = new JdkClientHttpRequestFactory(client);</span>
+<span class="nc" id="L201">        factory.setReadTimeout(Duration.ofSeconds(15));</span>
+<span class="nc" id="L202">        return RestClient.builder().requestFactory(factory).build();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

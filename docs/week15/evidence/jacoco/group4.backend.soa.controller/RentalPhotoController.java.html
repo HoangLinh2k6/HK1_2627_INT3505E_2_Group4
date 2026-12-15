@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RentalPhotoController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">RentalPhotoController.java</span></div><h1>RentalPhotoController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.enums.RentalPhotoAngle;
+import group4.backend.soa.enums.RentalPhotoPhase;
+import group4.backend.soa.service.RentalPhotoService;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import static group4.backend.soa.dto.AddonModels.*;
+
+@RestController
+@RequestMapping(&quot;/rentals/{rentalId}/photos&quot;)
+@RequiredArgsConstructor
+public class RentalPhotoController {
+    private final RentalPhotoService photos;
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    PhotoView upload(@PathVariable Long rentalId, @RequestParam RentalPhotoPhase phase,
+                     @RequestParam RentalPhotoAngle angle, @RequestParam MultipartFile file) {
+<span class="fc" id="L25">        return photos.upload(rentalId, phase, angle, file);</span>
+    }
+
+    @GetMapping
+    List&lt;PhotoView&gt; list(@PathVariable Long rentalId) {
+<span class="nc" id="L30">        return photos.list(rentalId);</span>
+    }
+
+    @GetMapping(&quot;/{photoId}&quot;)
+    ResponseEntity&lt;byte[]&gt; download(@PathVariable Long rentalId, @PathVariable Long photoId) {
+<span class="nc" id="L35">        var photo = photos.download(rentalId, photoId);</span>
+<span class="nc" id="L36">        return ResponseEntity.ok()</span>
+<span class="nc" id="L37">                .contentType(MediaType.parseMediaType(photo.contentType()))</span>
+<span class="nc" id="L38">                .cacheControl(CacheControl.noStore())</span>
+<span class="nc" id="L39">                .body(photo.bytes());</span>
+    }
+
+    @GetMapping(&quot;/{photoId}/link&quot;)
+    ResponseEntity&lt;PhotoLink&gt; link(@PathVariable Long rentalId, @PathVariable Long photoId) {
+<span class="fc" id="L44">        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(photos.link(rentalId, photoId));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RentalPhotoService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">RentalPhotoService.java</span></div><h1>RentalPhotoService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.entity.EquipmentRental;
+import group4.backend.soa.entity.RentalPhoto;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.enums.RentalPhotoAngle;
+import group4.backend.soa.enums.RentalPhotoPhase;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.AddonStore;
+import group4.backend.soa.repository.BookingRepository;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import static group4.backend.soa.dto.AddonModels.*;
+
+@Service
+@RequiredArgsConstructor
+public class RentalPhotoService {
+    private static final long MAX_PIXELS = 20_000_000;
+    private final AddonStore store;
+    private final BookingRepository bookings;
+    private final AccessRules access;
+    private final CourtSchedule schedule;
+    private final CloudinaryRentalPhotos cloudinary;
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PhotoView upload(Long rentalId, RentalPhotoPhase phase, RentalPhotoAngle angle, MultipartFile file) {
+<span class="fc" id="L41">        Long bookingId = store.bookingIdForRental(rentalId);</span>
+<span class="fc" id="L42">        var booking = lockBooking(bookingId);</span>
+<span class="fc" id="L43">        access.requireCustomerBooking(booking);</span>
+<span class="fc" id="L44">        var rental = store.require(EquipmentRental.class, rentalId, &quot;Equipment rental&quot;);</span>
+<span class="pc bpc" id="L45" title="2 of 4 branches missed.">        if (booking.getStatus() != BookingStatus.CONFIRMED || rental.getHandedOutAt() == null</span>
+<span class="pc bpc" id="L46" title="1 of 2 branches missed.">                || rental.getReturnedAt() != null) {</span>
+<span class="nc" id="L47">            throw ApiException.conflict(&quot;RENTAL_PHOTO_NOT_ALLOWED&quot;,</span>
+                    &quot;Rental #&quot; + rentalId
+                            + &quot; cannot accept photos unless the booking is CONFIRMED and the equipment has been handed out and not yet returned.&quot;);
+        }
+
+<span class="pc bpc" id="L52" title="1 of 4 branches missed.">        if (phase == RentalPhotoPhase.CHECK_IN &amp;&amp; count(rentalId, RentalPhotoPhase.CHECK_OUT) &gt; 0) {</span>
+<span class="fc" id="L53">            throw ApiException.conflict(&quot;CHECK_IN_PHOTOS_LOCKED&quot;,</span>
+                    &quot;CHECK_IN photos for rental #&quot; + rentalId
+                            + &quot; cannot be modified after CHECK_OUT photos have already been uploaded.&quot;);
+        }
+<span class="pc bpc" id="L57" title="3 of 4 branches missed.">        if (phase == RentalPhotoPhase.CHECK_OUT &amp;&amp; count(rentalId, RentalPhotoPhase.CHECK_IN) &lt; RentalPhotoAngle.values().length) {</span>
+<span class="nc" id="L58">            throw ApiException.conflict(&quot;CHECK_IN_PHOTOS_REQUIRED&quot;,</span>
+                    &quot;Both CHECK_IN photo angles (OVERVIEW and DETAIL) must be uploaded for rental #&quot; + rentalId
+                            + &quot; before uploading CHECK_OUT photos.&quot;);
+        }
+
+<span class="fc" id="L63">        var content = readImage(file);</span>
+<span class="fc" id="L64">        String digest = CloudinaryRentalPhotos.sha256(content.bytes());</span>
+<span class="fc" id="L65">        var current = store.photo(rentalId, phase, angle);</span>
+<span class="pc bpc" id="L66" title="3 of 4 branches missed.">        if (current.isPresent() &amp;&amp; current.get().getCloudinaryPublicId() != null</span>
+<span class="nc bnc" id="L67" title="All 2 branches missed.">                &amp;&amp; digest.equals(current.get().getContentSha256())) {</span>
+<span class="nc" id="L68">            return view(current.get());</span>
+        }
+<span class="fc" id="L70">        var photo = current.orElseGet(RentalPhoto::new);</span>
+<span class="fc" id="L71">        photo.setRental(rental);</span>
+<span class="fc" id="L72">        photo.setPhase(phase);</span>
+<span class="fc" id="L73">        photo.setAngle(angle);</span>
+<span class="fc" id="L74">        photo.setUploadedAt(schedule.now());</span>
+<span class="fc" id="L75">        storeInCloud(photo, content, digest, false);</span>
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">        return view(current.isEmpty() ? store.insert(photo) : photo);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;PhotoView&gt; list(Long rentalId) {
+<span class="nc" id="L81">        requireAccess(rentalId);</span>
+<span class="nc" id="L82">        return store.photos(rentalId);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public PhotoContent download(Long rentalId, Long photoId) {
+<span class="fc" id="L87">        var photo = accessiblePhoto(rentalId, photoId);</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        if (photo.getCloudinaryPublicId() != null) {</span>
+<span class="fc" id="L89">            byte[] bytes = cloudinary.download(photo.getCloudinaryPublicId(), photo.getContentType());</span>
+<span class="fc" id="L90">            verifyDigest(photo.getContentSha256(), bytes);</span>
+<span class="fc" id="L91">            return new PhotoContent(photo.getContentType(), bytes);</span>
+        }
+<span class="fc" id="L93">        return new PhotoContent(photo.getContentType(), photo.getImage());</span>
+    }
+
+    @Transactional(readOnly = true)
+    public PhotoLink link(Long rentalId, Long photoId) {
+<span class="nc" id="L98">        var photo = accessiblePhoto(rentalId, photoId);</span>
+<span class="nc bnc" id="L99" title="All 2 branches missed.">        if (photo.getCloudinaryPublicId() == null) {</span>
+<span class="nc" id="L100">            throw ApiException.conflict(&quot;LEGACY_PHOTO_LINK_UNAVAILABLE&quot;,</span>
+                    &quot;Signed links are not available for legacy database-stored photo #&quot; + photoId
+                            + &quot;. Download it via GET /rentals/&quot; + rentalId + &quot;/photos/&quot; + photoId + &quot;.&quot;);
+        }
+<span class="nc" id="L104">        return cloudinary.link(photo.getCloudinaryPublicId(), photo.getContentType());</span>
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean migrateLegacyPhoto(Long photoId) {
+<span class="fc" id="L109">        lockBooking(store.bookingIdForPhoto(photoId));</span>
+<span class="fc" id="L110">        var photo = store.require(RentalPhoto.class, photoId, &quot;Rental photo&quot;);</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (photo.getImage() == null) {</span>
+<span class="fc" id="L112">            return false;</span>
+        }
+<span class="fc" id="L114">        var content = new PhotoContent(photo.getContentType(), photo.getImage());</span>
+<span class="fc" id="L115">        storeInCloud(photo, content, CloudinaryRentalPhotos.sha256(content.bytes()), true);</span>
+<span class="fc" id="L116">        return true;</span>
+    }
+
+    private void storeInCloud(RentalPhoto photo, PhotoContent content, String digest, boolean verifyUpload) {
+        // An immutable ID lets retries reuse an uploaded file and preserves the previous image on rollback.
+<span class="fc" id="L121">        String publicId = &quot;%s-%s-%s-%s&quot;.formatted(photo.getRental().getId(), photo.getPhase(), photo.getAngle(), digest);</span>
+<span class="fc" id="L122">        cloudinary.upload(publicId, content);</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        if (verifyUpload) {</span>
+<span class="fc" id="L124">            verifyDigest(digest, cloudinary.download(publicId, content.contentType()));</span>
+        }
+<span class="fc" id="L126">        photo.setContentType(content.contentType());</span>
+<span class="fc" id="L127">        photo.setCloudinaryPublicId(publicId);</span>
+<span class="fc" id="L128">        photo.setContentSha256(digest);</span>
+<span class="fc" id="L129">        photo.setImage(null);</span>
+<span class="fc" id="L130">    }</span>
+
+    private static void verifyDigest(String digest, byte[] bytes) {
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (!CloudinaryRentalPhotos.sha256(bytes).equals(digest)) {</span>
+<span class="fc" id="L134">            throw ApiException.badGateway(&quot;UPSTREAM_STORAGE_ERROR&quot;,</span>
+                    &quot;Image storage provider returned data whose integrity checksum does not match.&quot;);
+        }
+<span class="fc" id="L137">    }</span>
+
+    private RentalPhoto accessiblePhoto(Long rentalId, Long photoId) {
+<span class="fc" id="L140">        requireAccess(rentalId);</span>
+<span class="pc" id="L141">        return store.photoById(rentalId, photoId).orElseThrow(() -&gt; AccessRules.notFound(&quot;Rental photo&quot;, photoId));</span>
+    }
+
+    private Booking lockBooking(Long id) {
+<span class="pc" id="L145">        return bookings.lockById(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+    }
+
+    private void requireAccess(Long rentalId) {
+<span class="fc" id="L149">        var booking = store.require(Booking.class, store.bookingIdForRental(rentalId), &quot;Booking&quot;);</span>
+<span class="fc" id="L150">        access.requireBookingAccess(booking);</span>
+<span class="fc" id="L151">    }</span>
+
+    private long count(Long rentalId, RentalPhotoPhase phase) {
+<span class="fc" id="L154">        return store.photoCounts(List.of(rentalId), phase).getOrDefault(rentalId, 0L);</span>
+    }
+
+    private static PhotoContent readImage(MultipartFile file) {
+<span class="pc bpc" id="L158" title="2 of 4 branches missed.">        if (file.isEmpty() || file.getSize() &gt; CloudinaryRentalPhotos.MAX_IMAGE_BYTES) {</span>
+<span class="nc" id="L159">            String message = &quot;Image file size (&quot; + file.getSize()</span>
+                    + &quot; bytes) must be between 1 byte and 5 MiB (5,242,880 bytes).&quot;;
+<span class="nc" id="L161">            throw ApiException.badRequest(&quot;INVALID_IMAGE_SIZE&quot;, message,</span>
+<span class="nc" id="L162">                    FieldError.of(&quot;file&quot;, &quot;INVALID_IMAGE_SIZE&quot;, message));</span>
+        }
+
+        try {
+<span class="fc" id="L166">            byte[] bytes = file.getBytes();</span>
+<span class="fc" id="L167">            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {</span>
+<span class="fc" id="L168">                var readers = ImageIO.getImageReaders(input);</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">                if (readers.hasNext()) {</span>
+<span class="fc" id="L170">                    var reader = readers.next();</span>
+                    try {
+<span class="fc" id="L172">                        String type = reader.getFormatName().toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L173" title="2 of 4 branches missed.">                        if (type.equals(&quot;jpeg&quot;) || type.equals(&quot;png&quot;)) {</span>
+<span class="fc" id="L174">                            reader.setInput(input, true, true);</span>
+<span class="fc" id="L175">                            int width = reader.getWidth(0);</span>
+<span class="fc" id="L176">                            int height = reader.getHeight(0);</span>
+<span class="pc bpc" id="L177" title="1 of 2 branches missed.">                            if ((long) width * height &gt; MAX_PIXELS) {</span>
+<span class="nc" id="L178">                                String message = &quot;Image dimensions (&quot; + width + &quot;x&quot; + height</span>
+                                        + &quot;) exceed the maximum allowed 20 megapixels.&quot;;
+<span class="nc" id="L180">                                throw ApiException.badRequest(&quot;IMAGE_DIMENSIONS_TOO_LARGE&quot;, message,</span>
+<span class="nc" id="L181">                                        FieldError.of(&quot;file&quot;, &quot;IMAGE_DIMENSIONS_TOO_LARGE&quot;, message));</span>
+                            }
+<span class="fc" id="L183">                            reader.read(0).flush();</span>
+<span class="fc" id="L184">                            return new PhotoContent(&quot;image/&quot; + type, bytes);</span>
+                        }
+                    } finally {
+<span class="fc" id="L187">                        reader.dispose();</span>
+                    }
+                }
+<span class="fc" id="L190">            }</span>
+<span class="nc" id="L191">        } catch (IOException failure) {</span>
+<span class="nc" id="L192">            throw new ApiException(HttpStatus.BAD_REQUEST, &quot;INVALID_IMAGE_DATA&quot;,</span>
+                    &quot;Uploaded image file is corrupted or could not be decoded.&quot;,
+<span class="nc" id="L194">                    List.of(FieldError.of(&quot;file&quot;, &quot;INVALID_IMAGE_DATA&quot;, &quot;Image file could not be decoded.&quot;)),</span>
+                    failure);
+<span class="fc" id="L196">        }</span>
+<span class="fc" id="L197">        throw ApiException.unsupportedMediaType(&quot;UNSUPPORTED_IMAGE_TYPE&quot;,</span>
+                &quot;Unsupported image format. Only valid JPEG and PNG image files are accepted.&quot;);
+    }
+
+    private static PhotoView view(RentalPhoto photo) {
+<span class="fc" id="L202">        return new PhotoView(photo.getId(), photo.getPhase(), photo.getAngle(), photo.getUploadedAt());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

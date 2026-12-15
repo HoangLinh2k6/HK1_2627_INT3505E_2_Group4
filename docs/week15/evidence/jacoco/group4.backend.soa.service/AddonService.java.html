@@ -1,0 +1,431 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AddonService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">AddonService.java</span></div><h1>AddonService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.AddonOrder;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.entity.EquipmentAsset;
+import group4.backend.soa.entity.EquipmentRental;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.entity.VenueAddon;
+import group4.backend.soa.enums.AddonKind;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.enums.EquipmentAssetState;
+import group4.backend.soa.enums.RentalPhotoAngle;
+import group4.backend.soa.enums.RentalPhotoPhase;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.AddonStore;
+import group4.backend.soa.repository.BookingRepository;
+import group4.backend.soa.repository.VenueRepository;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import static group4.backend.soa.dto.AddonModels.*;
+import static java.util.stream.Collectors.groupingBy;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(isolation = Isolation.READ_COMMITTED)
+public class AddonService {
+    private final AddonStore store;
+    private final VenueRepository venues;
+    private final BookingRepository bookings;
+    private final AccessRules access;
+    private final CourtSchedule schedule;
+
+    @Transactional(readOnly = true)
+    public List&lt;ServiceView&gt; catalog(Long venueId) {
+<span class="nc" id="L46">        var venue = venue(venueId);</span>
+<span class="nc" id="L47">        access.requireVisible(venue);</span>
+<span class="nc" id="L48">        boolean owner = access.owns(venue);</span>
+<span class="nc" id="L49">        var items = store.catalog(venueId, owner);</span>
+<span class="nc bnc" id="L50" title="All 2 branches missed.">        var stock = store.reservedStock(items.stream().filter(item -&gt; item.getStockOnHand() != null)</span>
+<span class="nc" id="L51">                .map(VenueAddon::getId).toList(), schedule.now());</span>
+<span class="nc" id="L52">        return items.stream().map(item -&gt; serviceView(item, stock.getOrDefault(item.getId(), 0L), owner)).toList();</span>
+    }
+
+    public ServiceView createService(Long venueId, CreateService input) {
+<span class="nc" id="L56">        var venue = ownerVenue(venueId);</span>
+<span class="nc" id="L57">        validateStock(input.kind(), input.stockOnHand());</span>
+<span class="nc" id="L58">        var item = new VenueAddon();</span>
+<span class="nc" id="L59">        item.setVenue(venue);</span>
+<span class="nc" id="L60">        item.setName(input.name().trim());</span>
+<span class="nc" id="L61">        item.setKind(input.kind());</span>
+<span class="nc" id="L62">        item.setUnitPrice(BigDecimal.valueOf(input.unitPrice()));</span>
+<span class="nc" id="L63">        item.setStockOnHand(input.stockOnHand());</span>
+<span class="nc" id="L64">        item.setActive(true);</span>
+<span class="nc" id="L65">        return serviceView(store.insert(item), 0L, true);</span>
+    }
+
+    public ServiceView updateService(Long venueId, Long serviceId, UpdateService input) {
+<span class="nc" id="L69">        ownerVenue(venueId);</span>
+<span class="nc" id="L70">        var item = serviceAtVenue(venueId, serviceId);</span>
+<span class="nc" id="L71">        validateStock(item.getKind(), input.stockOnHand());</span>
+<span class="nc" id="L72">        var reserved = store.reservedStock(List.of(serviceId), schedule.now()).getOrDefault(serviceId, 0L);</span>
+<span class="nc bnc" id="L73" title="All 4 branches missed.">        if (input.stockOnHand() != null &amp;&amp; input.stockOnHand() &lt; reserved) {</span>
+<span class="nc" id="L74">            throw conflict(&quot;STOCK_BELOW_RESERVED&quot;,</span>
+<span class="nc" id="L75">                    &quot;stockOnHand (&quot; + input.stockOnHand()</span>
+                            + &quot;) cannot be lower than the quantity currently reserved by active bookings (&quot; + reserved + &quot;).&quot;);
+        }
+<span class="nc" id="L78">        item.setName(input.name().trim());</span>
+<span class="nc" id="L79">        item.setUnitPrice(BigDecimal.valueOf(input.unitPrice()));</span>
+<span class="nc" id="L80">        item.setActive(input.active());</span>
+<span class="nc" id="L81">        item.setStockOnHand(input.stockOnHand());</span>
+<span class="nc" id="L82">        return serviceView(item, reserved, true);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;AssetView&gt; assets(Long venueId, Long serviceId) {
+<span class="nc" id="L87">        access.requireOwner(venue(venueId));</span>
+<span class="nc" id="L88">        requireRentalService(venueId, serviceId);</span>
+<span class="nc" id="L89">        return store.assets(serviceId).stream().map(AddonService::assetView).toList();</span>
+    }
+
+    public AssetView createAsset(Long venueId, Long serviceId, CreateAsset input) {
+<span class="nc" id="L93">        var venue = ownerVenue(venueId);</span>
+<span class="nc" id="L94">        var addon = requireRentalService(venueId, serviceId);</span>
+<span class="nc" id="L95">        String code = input.code().toUpperCase(Locale.ROOT);</span>
+<span class="nc bnc" id="L96" title="All 2 branches missed.">        if (store.assetCodeExists(venueId, code)) {</span>
+<span class="nc" id="L97">            throw conflict(&quot;ASSET_CODE_ALREADY_EXISTS&quot;,</span>
+                    &quot;Asset code '&quot; + code + &quot;' is already registered at venue #&quot; + venueId + &quot;.&quot;);
+        }
+<span class="nc" id="L100">        var asset = new EquipmentAsset();</span>
+<span class="nc" id="L101">        asset.setVenue(venue);</span>
+<span class="nc" id="L102">        asset.setAddon(addon);</span>
+<span class="nc" id="L103">        asset.setCode(code);</span>
+<span class="nc" id="L104">        asset.setState(EquipmentAssetState.AVAILABLE);</span>
+<span class="nc" id="L105">        return assetView(store.insert(asset));</span>
+    }
+
+    public AssetView updateAsset(Long venueId, Long serviceId, Long assetId, UpdateAsset input) {
+<span class="nc" id="L109">        ownerVenue(venueId);</span>
+<span class="nc" id="L110">        requireRentalService(venueId, serviceId);</span>
+<span class="nc" id="L111">        var asset = store.require(EquipmentAsset.class, assetId, &quot;Equipment asset&quot;);</span>
+<span class="nc bnc" id="L112" title="All 2 branches missed.">        if (!asset.getAddon().getId().equals(serviceId)) {</span>
+<span class="nc" id="L113">            throw AccessRules.notFound(&quot;Equipment asset&quot;, assetId);</span>
+        }
+<span class="nc bnc" id="L115" title="All 4 branches missed.">        if (input.state() != EquipmentAssetState.AVAILABLE &amp;&amp; store.assetsInUse(List.of(assetId))) {</span>
+<span class="nc" id="L116">            throw conflict(&quot;ASSET_IN_USE&quot;,</span>
+<span class="nc" id="L117">                    &quot;Equipment asset #&quot; + assetId + &quot; (&quot; + asset.getCode()</span>
+<span class="nc" id="L118">                            + &quot;) is currently handed out and must be returned before changing its state to &quot; + input.state() + &quot;.&quot;);</span>
+        }
+<span class="nc" id="L120">        asset.setState(input.state());</span>
+<span class="nc" id="L121">        return assetView(asset);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public BookingServices bookingServices(Long bookingId) {
+<span class="nc" id="L126">        var booking = store.require(Booking.class, bookingId, &quot;Booking&quot;);</span>
+<span class="nc" id="L127">        access.requireBookingAccess(booking);</span>
+<span class="nc" id="L128">        return bookingView(booking);</span>
+    }
+
+    public OrderView reserve(Long bookingId, String key, OrderRequest input) {
+<span class="pc bpc" id="L132" title="2 of 4 branches missed.">        if (key == null || !key.matches(&quot;[A-Za-z0-9._:-]{1,64}&quot;)) {</span>
+<span class="nc" id="L133">            String message = &quot;Idempotency-Key must be 1 to 64 characters matching [A-Za-z0-9._:-].&quot;;</span>
+<span class="nc" id="L134">            throw ApiException.badRequest(&quot;INVALID_IDEMPOTENCY_KEY&quot;, message,</span>
+<span class="nc" id="L135">                    FieldError.of(&quot;Idempotency-Key&quot;, &quot;INVALID_IDEMPOTENCY_KEY&quot;, message, key));</span>
+        }
+<span class="fc" id="L137">        var booking = lockBooking(bookingId);</span>
+<span class="fc" id="L138">        access.requireCustomerBooking(booking);</span>
+<span class="fc" id="L139">        var existing = store.orderByKey(bookingId, key);</span>
+<span class="pc bpc" id="L140" title="1 of 2 branches missed.">        if (existing.isPresent()) {</span>
+<span class="nc" id="L141">            var order = existing.get();</span>
+<span class="nc bnc" id="L142" title="All 4 branches missed.">            if (!order.getAddon().getId().equals(input.serviceId()) || order.getQuantity() != input.quantity()) {</span>
+<span class="nc" id="L143">                throw conflict(&quot;IDEMPOTENCY_KEY_CONFLICT&quot;,</span>
+                        &quot;Idempotency-Key '&quot; + key + &quot;' was already used for another service order on booking #&quot; + bookingId
+                                + &quot;. Use a new key for a different serviceId or quantity.&quot;);
+            }
+<span class="nc" id="L147">            return orderView(order, store.rentalsForOrder(order.getId()), schedule.now());</span>
+        }
+<span class="fc" id="L149">        var venueId = booking.getCourt().getVenue().getId();</span>
+<span class="fc" id="L150">        lockVenue(venueId);</span>
+<span class="fc" id="L151">        var now = schedule.now();</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        if (!reservesStock(booking, now)</span>
+<span class="pc bpc" id="L153" title="3 of 4 branches missed.">                || (booking.getCheckedInAt() == null &amp;&amp; !booking.getStartTime().isAfter(now))) {</span>
+<span class="nc" id="L154">            throw conflict(&quot;BOOKING_NOT_ACCEPTING_SERVICES&quot;,</span>
+<span class="nc" id="L155">                    &quot;Booking #&quot; + bookingId + &quot; (status &quot; + booking.getStatus()</span>
+                            + &quot;) is no longer accepting service orders.&quot;);
+        }
+<span class="fc" id="L158">        var item = serviceAtVenue(venueId, input.serviceId());</span>
+<span class="pc bpc" id="L159" title="1 of 2 branches missed.">        if (!item.isActive()) {</span>
+<span class="nc" id="L160">            throw conflict(&quot;SERVICE_UNAVAILABLE&quot;,</span>
+<span class="nc" id="L161">                    &quot;Service #&quot; + item.getId() + &quot; ('&quot; + item.getName() + &quot;') is currently inactive and unavailable.&quot;);</span>
+        }
+
+<span class="fc" id="L164">        List&lt;EquipmentAsset&gt; allocated = List.of();</span>
+<span class="pc bpc" id="L165" title="1 of 2 branches missed.">        if (item.getKind() == AddonKind.CONSUMABLE) {</span>
+<span class="fc" id="L166">            long reserved = store.reservedStock(List.of(item.getId()), now).getOrDefault(item.getId(), 0L);</span>
+<span class="fc" id="L167">            long available = Math.max(0L, item.getStockOnHand() - reserved);</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">            if (available &lt; input.quantity()) {</span>
+<span class="fc" id="L169">                throw conflict(&quot;INSUFFICIENT_STOCK&quot;,</span>
+<span class="fc" id="L170">                        &quot;Insufficient stock for '&quot; + item.getName() + &quot;': requested &quot; + input.quantity()</span>
+                                + &quot;, available &quot; + available + &quot;.&quot;);
+            }
+<span class="fc" id="L173">        } else {</span>
+<span class="nc" id="L174">            allocated = store.availableAssets(item.getId(), booking, now, input.quantity());</span>
+<span class="nc bnc" id="L175" title="All 2 branches missed.">            if (allocated.size() != input.quantity()) {</span>
+<span class="nc" id="L176">                throw conflict(&quot;INSUFFICIENT_EQUIPMENT&quot;,</span>
+<span class="nc" id="L177">                        &quot;Insufficient available equipment for '&quot; + item.getName()</span>
+<span class="nc" id="L178">                                + &quot;' during the booking interval: requested &quot; + input.quantity()</span>
+<span class="nc" id="L179">                                + &quot;, available &quot; + allocated.size() + &quot;.&quot;);</span>
+            }
+        }
+
+<span class="fc" id="L183">        var order = new AddonOrder();</span>
+<span class="fc" id="L184">        order.setBooking(booking);</span>
+<span class="fc" id="L185">        order.setAddon(item);</span>
+<span class="fc" id="L186">        order.setRequestKey(key);</span>
+<span class="fc" id="L187">        order.setItemName(item.getName());</span>
+<span class="fc" id="L188">        order.setQuantity(input.quantity());</span>
+<span class="fc" id="L189">        order.setUnitPrice(item.getUnitPrice());</span>
+<span class="fc" id="L190">        order.setOrderedAt(now);</span>
+<span class="fc" id="L191">        store.insert(order);</span>
+<span class="fc" id="L192">        var rentals = allocated.stream().map(asset -&gt; {</span>
+<span class="nc" id="L193">            var rental = new EquipmentRental();</span>
+<span class="nc" id="L194">            rental.setAsset(asset);</span>
+<span class="nc" id="L195">            rental.setAddonOrder(order);</span>
+<span class="nc" id="L196">            return store.insert(rental);</span>
+<span class="fc" id="L197">        }).toList();</span>
+<span class="fc" id="L198">        return orderView(order, rentals, now);</span>
+    }
+
+    public void cancelOrder(Long bookingId, Long orderId) {
+<span class="nc" id="L202">        var booking = lockBooking(bookingId);</span>
+<span class="nc" id="L203">        access.requireBookingAccess(booking);</span>
+<span class="nc" id="L204">        var order = orderForBooking(bookingId, orderId);</span>
+<span class="nc bnc" id="L205" title="All 2 branches missed.">        if (order.getDeliveredAt() != null) {</span>
+<span class="nc" id="L206">            throw conflict(&quot;ORDER_ALREADY_DELIVERED&quot;,</span>
+<span class="nc" id="L207">                    &quot;Service order #&quot; + orderId + &quot; was already delivered at &quot; + order.getDeliveredAt()</span>
+                            + &quot; and cannot be cancelled.&quot;);
+        }
+<span class="nc bnc" id="L210" title="All 2 branches missed.">        if (order.getCancelledAt() == null) {</span>
+<span class="nc" id="L211">            order.setCancelledAt(schedule.now());</span>
+        }
+<span class="nc" id="L213">    }</span>
+
+    public BookingServices checkIn(Long bookingId) {
+<span class="nc" id="L216">        var booking = lockBooking(bookingId);</span>
+<span class="nc" id="L217">        access.requireBookingOwner(booking);</span>
+<span class="nc bnc" id="L218" title="All 2 branches missed.">        if (booking.getCheckedInAt() == null) {</span>
+<span class="nc" id="L219">            var now = schedule.now();</span>
+<span class="nc bnc" id="L220" title="All 2 branches missed.">            if (booking.getStatus() != BookingStatus.CONFIRMED) {</span>
+<span class="nc" id="L221">                throw conflict(&quot;CHECK_IN_NOT_ALLOWED&quot;,</span>
+                        &quot;Booking #&quot; + bookingId + &quot; cannot be checked in because its status is &quot;
+<span class="nc" id="L223">                                + booking.getStatus() + &quot; (expected CONFIRMED).&quot;);</span>
+            }
+<span class="nc bnc" id="L225" title="All 4 branches missed.">            if (now.isBefore(booking.getStartTime()) || !now.isBefore(booking.getEndTime())) {</span>
+<span class="nc" id="L226">                throw conflict(&quot;CHECK_IN_OUTSIDE_WINDOW&quot;,</span>
+                        &quot;Booking #&quot; + bookingId + &quot; can only be checked in during its scheduled interval (&quot;
+<span class="nc" id="L228">                                + booking.getStartTime() + &quot; to &quot; + booking.getEndTime() + &quot;).&quot;);</span>
+            }
+<span class="nc" id="L230">            booking.setCheckedInAt(now);</span>
+        }
+<span class="nc" id="L232">        return bookingView(booking);</span>
+    }
+
+    public OrderView deliver(Long bookingId, Long orderId, DeliverRequest input) {
+<span class="nc" id="L236">        var booking = lockBooking(bookingId);</span>
+<span class="nc" id="L237">        access.requireBookingOwner(booking);</span>
+<span class="nc" id="L238">        lockVenue(booking.getCourt().getVenue().getId());</span>
+<span class="nc" id="L239">        var order = orderForBooking(bookingId, orderId);</span>
+<span class="nc" id="L240">        var rentals = store.rentalsForOrder(orderId);</span>
+<span class="nc" id="L241">        var assetIds = rentals.stream().map(rental -&gt; rental.getAsset().getId()).toList();</span>
+<span class="nc bnc" id="L242" title="All 2 branches missed.">        var actualIds = input.assetIds() == null ? List.&lt;Long&gt;of() : input.assetIds();</span>
+<span class="nc bnc" id="L243" title="All 4 branches missed.">        if (assetIds.size() != actualIds.size() || !new HashSet&lt;&gt;(assetIds).equals(new HashSet&lt;&gt;(actualIds))) {</span>
+<span class="nc" id="L244">            throw conflict(&quot;ASSET_ID_MISMATCH&quot;,</span>
+                    &quot;Scanned assetIds &quot; + actualIds + &quot; do not match the allocated equipment asset IDs &quot;
+                            + assetIds + &quot; for service order #&quot; + orderId + &quot;.&quot;);
+        }
+<span class="nc bnc" id="L248" title="All 2 branches missed.">        if (order.getDeliveredAt() != null) {</span>
+<span class="nc" id="L249">            return orderView(order, rentals, schedule.now());</span>
+        }
+
+<span class="nc" id="L252">        var now = schedule.now();</span>
+<span class="nc bnc" id="L253" title="All 2 branches missed.">        if (booking.getCheckedInAt() == null) {</span>
+<span class="nc" id="L254">            throw conflict(&quot;BOOKING_NOT_CHECKED_IN&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; must be checked in before delivering service order #&quot; + orderId + &quot;.&quot;);
+        }
+<span class="nc bnc" id="L257" title="All 2 branches missed.">        if (order.getCancelledAt() != null) {</span>
+<span class="nc" id="L258">            throw conflict(&quot;ORDER_ALREADY_CANCELLED&quot;,</span>
+                    &quot;Service order #&quot; + orderId + &quot; was cancelled and cannot be delivered.&quot;);
+        }
+<span class="nc bnc" id="L261" title="All 2 branches missed.">        if (!reservesStock(booking, now)) {</span>
+<span class="nc" id="L262">            throw conflict(&quot;DELIVERY_NOT_ALLOWED&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; is no longer active for service delivery.&quot;);
+        }
+<span class="nc" id="L265">        var item = order.getAddon();</span>
+<span class="nc bnc" id="L266" title="All 2 branches missed.">        if (item.getKind() == AddonKind.CONSUMABLE) {</span>
+<span class="nc bnc" id="L267" title="All 2 branches missed.">            if (item.getStockOnHand() &lt; order.getQuantity()) {</span>
+<span class="nc" id="L268">                throw conflict(&quot;INSUFFICIENT_STOCK&quot;,</span>
+<span class="nc" id="L269">                        &quot;Insufficient physical stock for '&quot; + item.getName() + &quot;': required &quot; + order.getQuantity()</span>
+<span class="nc" id="L270">                                + &quot;, on hand &quot; + item.getStockOnHand() + &quot;.&quot;);</span>
+            }
+<span class="nc" id="L272">            item.setStockOnHand(item.getStockOnHand() - order.getQuantity());</span>
+        } else {
+<span class="nc bnc" id="L274" title="All 4 branches missed.">            if (rentals.stream().anyMatch(rental -&gt; rental.getAsset().getState() != EquipmentAssetState.AVAILABLE)</span>
+<span class="nc bnc" id="L275" title="All 2 branches missed.">                    || store.assetsInUse(assetIds)) {</span>
+<span class="nc" id="L276">                throw conflict(&quot;EQUIPMENT_UNAVAILABLE&quot;,</span>
+                        &quot;One or more allocated equipment assets &quot; + assetIds
+                                + &quot; are currently unavailable or still in use.&quot;);
+            }
+<span class="nc" id="L280">            rentals.forEach(rental -&gt; rental.setHandedOutAt(now));</span>
+        }
+<span class="nc" id="L282">        order.setDeliveredAt(now);</span>
+<span class="nc" id="L283">        order.setDeliveredBy(access.userId());</span>
+<span class="nc" id="L284">        return orderView(order, rentals, now);</span>
+    }
+
+    public BookingServices checkOut(Long bookingId) {
+<span class="fc" id="L288">        var booking = lockBooking(bookingId);</span>
+<span class="fc" id="L289">        access.requireBookingAccess(booking);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">        if (booking.getCheckedOutAt() != null) {</span>
+<span class="fc" id="L291">            return bookingView(booking);</span>
+        }
+<span class="pc bpc" id="L293" title="2 of 4 branches missed.">        if (booking.getCheckedInAt() == null || booking.getStatus() != BookingStatus.CONFIRMED) {</span>
+<span class="nc" id="L294">            throw conflict(&quot;CHECK_OUT_NOT_ALLOWED&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; must be CONFIRMED and checked in before check-out.&quot;);
+        }
+<span class="fc" id="L297">        lockVenue(booking.getCourt().getVenue().getId());</span>
+<span class="pc bpc" id="L298" title="1 of 2 branches missed.">        var handedOut = store.rentals(bookingId).stream().filter(rental -&gt; rental.getHandedOutAt() != null).toList();</span>
+<span class="fc" id="L299">        var rentalIds = handedOut.stream().map(EquipmentRental::getId).toList();</span>
+<span class="fc" id="L300">        requirePhotos(rentalIds, RentalPhotoPhase.CHECK_IN);</span>
+<span class="fc" id="L301">        requirePhotos(rentalIds, RentalPhotoPhase.CHECK_OUT);</span>
+<span class="fc" id="L302">        var now = schedule.now();</span>
+<span class="fc" id="L303">        Long actor = access.userId();</span>
+<span class="fc" id="L304">        handedOut.forEach(rental -&gt; {</span>
+<span class="fc" id="L305">            rental.setReturnedAt(now);</span>
+<span class="fc" id="L306">            rental.setReturnedBy(actor);</span>
+<span class="fc" id="L307">        });</span>
+<span class="fc" id="L308">        store.orders(bookingId).stream()</span>
+<span class="pc bpc" id="L309" title="2 of 4 branches missed.">                .filter(order -&gt; order.getCancelledAt() == null &amp;&amp; order.getDeliveredAt() == null)</span>
+<span class="pc" id="L310">                .forEach(order -&gt; order.setCancelledAt(now));</span>
+<span class="fc" id="L311">        booking.setCheckedOutAt(now);</span>
+<span class="fc" id="L312">        booking.setStatus(BookingStatus.COMPLETED);</span>
+<span class="fc" id="L313">        return bookingView(booking);</span>
+    }
+
+    private BookingServices bookingView(Booking booking) {
+<span class="fc" id="L317">        var now = schedule.now();</span>
+<span class="fc" id="L318">        var rentals = store.rentals(booking.getId()).stream().collect(groupingBy(rental -&gt; rental.getAddonOrder().getId()));</span>
+<span class="fc" id="L319">        var orders = store.orders(booking.getId()).stream()</span>
+<span class="fc" id="L320">                .map(order -&gt; orderView(order, rentals.getOrDefault(order.getId(), List.of()), now)).toList();</span>
+<span class="pc bpc" id="L321" title="1 of 2 branches missed.">        var deliveredTotal = orders.stream().filter(order -&gt; order.deliveredAt() != null)</span>
+<span class="fc" id="L322">                .map(OrderView::total).reduce(BigDecimal.ZERO, BigDecimal::add);</span>
+<span class="fc" id="L323">        return new BookingServices(booking.getId(), booking.getCheckedInAt(), booking.getCheckedOutAt(),</span>
+<span class="fc" id="L324">                booking.getTotalPrice(), deliveredTotal, booking.getTotalPrice().add(deliveredTotal), orders);</span>
+    }
+
+    private static OrderView orderView(AddonOrder order, List&lt;EquipmentRental&gt; rentals, LocalDateTime now) {
+        String state;
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        if (order.getDeliveredAt() != null) {</span>
+<span class="fc" id="L330">            state = &quot;DELIVERED&quot;;</span>
+        } else {
+<span class="pc bpc" id="L332" title="2 of 4 branches missed.">            state = order.getCancelledAt() == null &amp;&amp; reservesStock(order.getBooking(), now) ? &quot;RESERVED&quot; : &quot;RELEASED&quot;;</span>
+        }
+<span class="fc" id="L334">        var entries = rentals.stream().map(rental -&gt; new RentalView(rental.getId(), rental.getAsset().getId(),</span>
+<span class="fc" id="L335">                rental.getAsset().getCode(), rental.getHandedOutAt(), rental.getReturnedAt(), rental.getReturnedBy())).toList();</span>
+<span class="fc" id="L336">        return new OrderView(order.getId(), order.getAddon().getId(), order.getItemName(), order.getAddon().getKind(),</span>
+<span class="fc" id="L337">                order.getQuantity(), order.getUnitPrice(), order.total(), state, order.getOrderedAt(),</span>
+<span class="fc" id="L338">                order.getDeliveredAt(), order.getDeliveredBy(), order.getCancelledAt(), entries);</span>
+    }
+
+    private static ServiceView serviceView(VenueAddon item, long reserved, boolean owner) {
+<span class="nc" id="L342">        Integer stock = item.getStockOnHand();</span>
+<span class="nc" id="L343">        return new ServiceView(item.getId(), item.getName(), item.getKind(), item.getUnitPrice(),</span>
+<span class="nc bnc" id="L344" title="All 4 branches missed.">                item.isActive(), owner ? stock : null, stock == null ? null : Math.max(0, stock - reserved));</span>
+    }
+
+    private static AssetView assetView(EquipmentAsset asset) {
+<span class="nc" id="L348">        return new AssetView(asset.getId(), asset.getAddon().getId(), asset.getCode(), asset.getState());</span>
+    }
+
+    private static void validateStock(AddonKind kind, Integer stock) {
+<span class="nc bnc" id="L352" title="All 6 branches missed.">        if ((kind == AddonKind.CONSUMABLE) != (stock != null)) {</span>
+<span class="nc bnc" id="L353" title="All 2 branches missed.">            String message = kind == AddonKind.CONSUMABLE</span>
+<span class="nc" id="L354">                    ? &quot;stockOnHand is required for CONSUMABLE services.&quot;</span>
+<span class="nc" id="L355">                    : &quot;stockOnHand must be omitted (null) for RENTAL services because inventory is tracked via individual assets.&quot;;</span>
+<span class="nc" id="L356">            throw ApiException.badRequest(&quot;INVALID_STOCK_CONFIGURATION&quot;, message,</span>
+<span class="nc" id="L357">                    FieldError.of(&quot;stockOnHand&quot;, &quot;INVALID_STOCK_CONFIGURATION&quot;, message, stock));</span>
+        }
+<span class="nc" id="L359">    }</span>
+
+    private static boolean reservesStock(Booking booking, LocalDateTime now) {
+<span class="pc bpc" id="L362" title="1 of 2 branches missed.">        if (!booking.getEndTime().isAfter(now)) {</span>
+<span class="nc" id="L363">            return false;</span>
+        }
+<span class="pc bpc" id="L365" title="3 of 4 branches missed.">        return booking.getStatus() == BookingStatus.CONFIRMED || (booking.getStatus() == BookingStatus.PENDING</span>
+<span class="nc bnc" id="L366" title="All 2 branches missed.">                &amp;&amp; booking.getStartTime().isAfter(now)</span>
+<span class="pc bnc" id="L367" title="All 4 branches missed.">                &amp;&amp; (booking.getExpiresAt() == null || booking.getExpiresAt().isAfter(now)));</span>
+    }
+
+    private Venue venue(Long id) {
+<span class="nc" id="L371">        return store.require(Venue.class, id, &quot;Venue&quot;);</span>
+    }
+
+    private Venue ownerVenue(Long id) {
+<span class="nc" id="L375">        var venue = venue(id);</span>
+<span class="nc" id="L376">        access.requireOwner(venue);</span>
+<span class="nc" id="L377">        lockVenue(id);</span>
+<span class="nc" id="L378">        return venue;</span>
+    }
+
+    private void lockVenue(Long id) {
+<span class="pc" id="L382">        venues.lockById(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, id));</span>
+<span class="fc" id="L383">    }</span>
+
+    private Booking lockBooking(Long id) {
+<span class="pc" id="L386">        return bookings.lockById(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+    }
+
+    private VenueAddon serviceAtVenue(Long venueId, Long serviceId) {
+<span class="fc" id="L390">        var item = store.require(VenueAddon.class, serviceId, &quot;Venue service&quot;);</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">        if (!item.getVenue().getId().equals(venueId)) {</span>
+<span class="nc" id="L392">            throw AccessRules.notFound(&quot;Venue service&quot;, serviceId);</span>
+        }
+<span class="fc" id="L394">        return item;</span>
+    }
+
+    private VenueAddon requireRentalService(Long venueId, Long serviceId) {
+<span class="nc" id="L398">        var item = serviceAtVenue(venueId, serviceId);</span>
+<span class="nc bnc" id="L399" title="All 2 branches missed.">        if (item.getKind() != AddonKind.RENTAL) {</span>
+<span class="nc" id="L400">            throw ApiException.badRequest(&quot;NOT_A_RENTAL_SERVICE&quot;,</span>
+<span class="nc" id="L401">                    &quot;Service #&quot; + serviceId + &quot; ('&quot; + item.getName()</span>
+<span class="nc" id="L402">                            + &quot;') is a &quot; + item.getKind() + &quot; service. Only RENTAL services have individually tracked assets.&quot;);</span>
+        }
+<span class="nc" id="L404">        return item;</span>
+    }
+
+    private AddonOrder orderForBooking(Long bookingId, Long orderId) {
+<span class="nc" id="L408">        var order = store.require(AddonOrder.class, orderId, &quot;Service order&quot;);</span>
+<span class="nc bnc" id="L409" title="All 2 branches missed.">        if (!order.getBooking().getId().equals(bookingId)) {</span>
+<span class="nc" id="L410">            throw AccessRules.notFound(&quot;Service order&quot;, orderId);</span>
+        }
+<span class="nc" id="L412">        return order;</span>
+    }
+
+    private void requirePhotos(List&lt;Long&gt; rentalIds, RentalPhotoPhase phase) {
+<span class="fc" id="L416">        var counts = store.photoCounts(rentalIds, phase);</span>
+<span class="fc" id="L417">        var missing = rentalIds.stream()</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">                .filter(id -&gt; counts.getOrDefault(id, 0L) &lt; RentalPhotoAngle.values().length)</span>
+<span class="fc" id="L419">                .toList();</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        if (!missing.isEmpty()) {</span>
+<span class="fc" id="L421">            throw conflict(&quot;MISSING_RENTAL_PHOTOS&quot;,</span>
+                    &quot;Missing required &quot; + phase + &quot; photos (both OVERVIEW and DETAIL angles are required) for rental ID(s): &quot;
+                            + missing + &quot;.&quot;);
+        }
+<span class="fc" id="L425">    }</span>
+
+    private static ResponseStatusException conflict(String code, String detail) {
+<span class="fc" id="L428">        return ApiException.conflict(code, detail);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

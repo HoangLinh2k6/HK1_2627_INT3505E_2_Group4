@@ -12,64 +12,92 @@
 
 | Tầng kiểm thử | Công cụ / Lệnh thực thi | Phạm vi | Kết quả |
 |---|---|---|---|
-| **Backend Offline Suite** | `.\mvnw.cmd -B clean test jacoco:report -Dtest='!BookingMysqlTests,!BackendApplicationTests'` | 13 test class (Unit + `@WebMvcTest`) | **69 / 69 PASS** (0 fail, 0 error, 0 skip) |
+| **Backend Offline Suite** | `.\mvnw.cmd -B clean test jacoco:report "-Dtest=!BookingMysqlTests,!BackendApplicationTests"` | 14 test class (Unit + `@WebMvcTest`) | **80 / 80 PASS** (0 fail, 0 error, 0 skip) |
+| **CvService (`pytest`)** | `.\.venv\Scripts\python.exe -m pytest -v` (`CvService/`) | Quality Gate, `ForegroundSegmenter` (`u2netp` + fallback), `SiameseOnnxEvaluator` (`siamese_damage.onnx`), FastAPI endpoints (`X-Internal-Api-Key`) | **4 / 4 PASS** (`0.97 s`) |
 | **Frontend Contract Check** | `npm run contract:check` (`Frontend/`) | Kiểm tra OpenAPI draft & khớp hợp đồng | **PASS** — 42 operations hợp lệ |
 | **Frontend Unit & Adapter Tests** | `npm test` (`node --test tests/*.test.js`) | Adapter, proxy, booking, addon, auth, AI | **22 / 22 PASS** (`696.86 ms`) |
 | **Frontend Production Build** | `npm run build` (Vite 7.3.7) | Export contract + bundle production | **PASS** (`2.84 s`, 1,616 modules, main bundle `383.10 kB` / `117.57 kB` gzip) |
 | **API E2E / Smoke (Postman & Newman)** | `Backend/postman/datsan-week13.postman_collection.json`, `datsan-week14.postman_collection.json` | Kịch bản E2E đầy đủ trên môi trường local/cloud (`datsan-local` / `datsan-cloud`) | Đã đóng gói collection + environment sẵn sàng chạy qua Newman cho luồng Auth → Booking → Payment → Addon → AI |
 
-### 1.2. Chi tiết 13 Test Suite của Backend (69/69 PASS)
+### 1.2. Chi tiết 14 Test Suite của Backend (80/80 PASS)
 
-So với Tuần 14 (`9` test class / `53` test case), Tuần 15 bổ sung thêm `4` test class mới về nâng cấp Owner, Rate Limiting, Security Headers, API Versioning & OWASP Security Audit, nâng tổng số lên **`13` test class / `69` test case** (tỷ lệ pass **100%**):
+So với Tuần 14 (`9` test class / `53` test case), bản cập nhật Tuần 15 bổ sung thêm `5` test class mới (`SecurityAuditApiTests`, `RateLimitAndSecurityHeadersApiTests`, `QuoteVersioningApiTests`, `HybridAiProviderClientTests`) và mở rộng `OwnerUpgradeApiTests` (KYC/PII masking), `CourtScheduleTests` (giá cuối tuần), nâng tổng số lên **`14` test class / `80` test case** (tỷ lệ pass **100%**):
 
 | STT | Test Class | Nhóm chức năng | Số case | Kết quả | Thời gian |
 |---:|---|---|---:|---|---:|
-| 1 | `AiFeaturesApiTests` | Health & 3 tính năng AI (Voice Search, Review Summary, Damage Assessment) | 15 | PASS (15/15) | 7.713 s |
-| 2 | `AiProviderClientTests` | Gemini client, xoay vòng 6 API key, stub fallback & xử lý lỗi | 9 | PASS (9/9) | 0.683 s |
-| 3 | `ErrorResponseApiTests` | Chuẩn lỗi RFC 9457 (`application/problem+json`), sanitize dữ liệu & kiểm tra OpenAPI | 9 | PASS (9/9) | 0.860 s |
-| 4 | `OwnerUpgradeApiTests` | Quy trình nâng cấp CUSTOMER → OWNER & duyệt bởi ADMIN | 6 | PASS (6/6) | 0.693 s |
-| 5 | `AuthApiTests` | Đăng ký/đăng nhập, Bearer token, refresh cookie rotation, RBAC | 5 | PASS (5/5) | 2.728 s |
-| 6 | `SecurityAuditApiTests` *(Mới — W15)* | Kiểm toán OWASP API Top 10: BOLA (API1), BFLA (API5), Broken Auth (API2), Input Validation (API3) | 4 | PASS (4/4) | 0.375 s |
-| 7 | `PaymentAndMetadataApiTests` | Vòng đời thanh toán (`CASH`/`VNPAY`) & metadata sân/cơ sở | 4 | PASS (4/4) | 0.919 s |
-| 8 | `AddonServiceTests` | Dịch vụ bổ sung, kiểm tồn kho, giao nhận dụng cụ | 4 | PASS (4/4) | 0.185 s |
-| 9 | `RateLimitAndSecurityHeadersApiTests` *(Mới — W15)* | Token Bucket rate limit `429`, miễn trừ `/health`, Security Headers & `Cache-Control: no-store` | 3 | PASS (3/3) | 0.374 s |
-| 10 | `QuoteVersioningApiTests` *(Mới — W15)* | Versioning v1/v2 trên `GET /courts/{id}/quote`, header `Deprecation`/`Sunset`/`Link`, lỗi `UNSUPPORTED_API_VERSION` | 3 | PASS (3/3) | 0.390 s |
-| 11 | `CloudinaryRentalPhotosTests` | Upload ảnh `authenticated`, SHA-256 checksum, signed link hết hạn | 3 | PASS (3/3) | 0.023 s |
-| 12 | `AddonApiTests` | Endpoint dịch vụ booking & upload/tải ảnh thuê dụng cụ | 2 | PASS (2/2) | 0.949 s |
-| 13 | `CourtScheduleTests` | Slot 30 phút, tính giá cao điểm/thường, kiểm tra trùng lịch | 2 | PASS (2/2) | 0.019 s |
-| | **Tổng cộng** | | **69** | **69/69 PASS** | |
+| 1 | `AiFeaturesApiTests` | Health & 3 tính năng AI (Voice Search, Review Summary, Damage Assessment) | 15 | PASS (15/15) | 6.639 s |
+| 2 | `AiProviderClientTests` | Gemini client, xoay vòng 6 API key, stub fallback & xử lý lỗi | 9 | PASS (9/9) | 0.133 s |
+| 3 | `ErrorResponseApiTests` | Chuẩn lỗi RFC 9457 (`application/problem+json`), sanitize dữ liệu & kiểm tra OpenAPI | 9 | PASS (9/9) | 0.868 s |
+| 4 | `OwnerUpgradeApiTests` | Quy trình nâng cấp CUSTOMER → OWNER, KYC đầy đủ (`V006`), PII masking theo vai trò, backward compatibility payload cũ, lỗi định dạng CCCD/STK không echo PII | 9 | PASS (9/9) | 0.711 s |
+| 5 | `HybridAiProviderClientTests` *(Mới — W15)* | Chế độ AI `hybrid`: CV trực tiếp (`confidence >= 0.75`), fallback `low_confidence`, fallback khi CV lỗi/timeout, delegate Voice Search & Review Summary, gửi `X-Internal-Api-Key` | 6 | PASS (6/6) | 3.889 s |
+| 6 | `AuthApiTests` | Đăng ký/đăng nhập, Bearer token, refresh cookie rotation, RBAC | 5 | PASS (5/5) | 2.436 s |
+| 7 | `SecurityAuditApiTests` *(Mới — W15)* | Kiểm toán OWASP API Top 10: BOLA (API1), BFLA (API5), Broken Auth (API2), Input Validation (API3) | 4 | PASS (4/4) | 0.383 s |
+| 8 | `PaymentAndMetadataApiTests` | Vòng đời thanh toán (`CASH`/`VNPAY`) & metadata sân/cơ sở | 4 | PASS (4/4) | 0.861 s |
+| 9 | `AddonServiceTests` | Dịch vụ bổ sung, kiểm tồn kho, giao nhận dụng cụ | 4 | PASS (4/4) | 0.210 s |
+| 10 | `CourtScheduleTests` | Slot 30 phút, tính giá cao điểm/thường, tính giá cuối tuần Thứ 7/Chủ nhật + cao điểm & fallback khi `weekendPricePerHour == null`, kiểm tra trùng lịch | 4 | PASS (4/4) | 0.014 s |
+| 11 | `RateLimitAndSecurityHeadersApiTests` *(Mới — W15)* | Token Bucket rate limit `429`, miễn trừ `/health`, Security Headers & `Cache-Control: no-store` | 3 | PASS (3/3) | 0.379 s |
+| 12 | `QuoteVersioningApiTests` *(Mới — W15)* | Versioning v1/v2 trên `GET /courts/{id}/quote`, header `Deprecation`/`Sunset`/`Link`, lỗi `UNSUPPORTED_API_VERSION` | 3 | PASS (3/3) | 0.507 s |
+| 13 | `CloudinaryRentalPhotosTests` | Upload ảnh `authenticated`, SHA-256 checksum, signed link hết hạn | 3 | PASS (3/3) | 0.019 s |
+| 14 | `AddonApiTests` | Endpoint dịch vụ booking & upload/tải ảnh thuê dụng cụ | 2 | PASS (2/2) | 0.686 s |
+| | **Tổng cộng** | | **80** | **80/80 PASS** | |
 
 ### 1.3. Kết quả JaCoCo Code Coverage
 
-Trích xuất trực tiếp từ `docs/week15/evidence/jacoco/jacoco.xml` (JaCoCo `0.8.13`, phân tích `146` classes — báo cáo HTML tại `docs/week15/evidence/jacoco/index.html`):
+Trích xuất trực tiếp từ `docs/week15/evidence/jacoco/jacoco.xml` (JaCoCo `0.8.13`, phân tích `149` classes trên bản `80/80` tests — báo cáo HTML tại `docs/week15/evidence/jacoco/index.html`):
 
-| Chỉ số | Covered / Total | Tỷ lệ (Tuần 15) | So với Tuần 14 |
+| Chỉ số | Covered / Total | Tỷ lệ (Tuần 15 — 80 tests) | So với Tuần 14 |
 |---|---:|---:|---:|
-| **Instruction Coverage** | 9,095 / 15,369 | **59.18%** | +3.90% (từ 55.28%) |
-| **Branch Coverage** | 622 / 1,614 | **38.54%** | +3.10% (từ 35.44%) |
-| **Line Coverage** | 1,632 / 2,806 | **58.16%** | +3.87% (từ 54.29%) |
+| **Instruction Coverage** | 9,911 / 16,513 | **60.02%** | +4.74% (từ 55.28%) |
+| **Branch Coverage** | 691 / 1,780 | **38.82%** | +3.38% (từ 35.44%) |
+| **Line Coverage** | 1,824 / 3,056 | **59.69%** | +5.40% (từ 54.29%) |
 
 **Chi tiết theo từng package:**
 
 | Package | Instruction | Branch |
 |---|---:|---:|
 | `group4.backend.soa.ai.controller` | 100.0% (25/25) | — |
-| `group4.backend.soa.ai.dto` | 100.0% (192/192) | — |
+| `group4.backend.soa.ai.dto` | 100.0% (204/204) | — |
 | `group4.backend.soa.config` | 96.8% (655/677) | 74.7% (59/79) |
-| `group4.backend.soa.ai.config` | 95.6% (131/137) | 80.0% (8/10) |
+| `group4.backend.soa.ai.config` | 92.2% (237/257) | 72.2% (13/18) |
 | `group4.backend.soa.enums` | 90.9% (210/231) | — |
 | `group4.backend.soa.auth` | 89.4% (1,765/1,974) | 56.3% (89/158) |
-| `group4.backend.soa.ai.service` | 86.5% (1,207/1,396) | 52.9% (110/208) |
+| `group4.backend.soa.dto` | 86.6% (406/469) | 62.5% (25/40) |
+| `group4.backend.soa.ai.service` | 85.2% (1,218/1,430) | 51.8% (113/218) |
 | `group4.backend.soa.entity` | 85.0% (85/100) | 45.0% (9/20) |
-| `group4.backend.soa.dto` | 83.3% (259/311) | 50.0% (5/10) |
-| `group4.backend.soa.ai.client` | 81.5% (741/909) | 51.1% (45/88) |
-| `group4.backend.soa.error` | 56.7% (1,080/1,905) | 40.8% (120/294) |
-| `group4.backend.soa.controller` | 47.0% (767/1,631) | 37.8% (37/98) |
-| `group4.backend.soa.service` | 36.2% (1,975/5,449) | 22.2% (140/631) |
+| `group4.backend.soa.ai.client` | 83.5% (1,122/1,343) | 51.5% (67/130) |
+| `group4.backend.soa.error` | 54.9% (1,142/2,079) | 39.3% (132/336) |
+| `group4.backend.soa.controller` | 47.8% (815/1,704) | 35.8% (38/106) |
+| `group4.backend.soa.service` | 36.2% (2,024/5,588) | 22.2% (146/657) |
 | `group4.backend.soa` | 3.4% (3/87) | 0.0% (0/8) |
 | `group4.backend.soa.repository` | 0.0% (0/345) | 0.0% (0/10) |
 
-### 1.4. Phân tích các phần chưa được kiểm thử (Coverage Gaps) & Hướng khắc phục
+### 1.4. Kiểm thử nối sống (Live Integration) `Backend :8080` ↔ `CvService :8001`
+
+Kiểm thử nối sống qua HTTP thật giữa `Backend` (Tomcat `:8080`, `APP_AI_PROVIDER=hybrid`, `APP_AI_CV_CONFIDENCE_THRESHOLD=0.75`, `APP_AI_CV_FALLBACK_PROVIDER=stub`) và `CvService` (`uvicorn :8001`, chạy thật `u2netp` + `siamese_damage.onnx`):
+
+- **Phát hiện thực tế & khắc phục giao thức:** `java.net.http.HttpClient` mặc định gửi HTTP/2 cleartext upgrade (`Upgrade: h2c`) trên request `POST` qua HTTP thuần khiến `uvicorn` trả `WARNING: Unsupported upgrade request` / `HTTP 400`. Đã khắc phục dứt điểm bằng `.version(HttpClient.Version.HTTP_1_1)` trong `CvDamageClient.java`.
+- **Kết quả 3 kịch bản nối sống trên `POST /api/v1/equipment-rentals/101/damage-assessment?force=true`:**
+
+| Kịch bản | Đầu vào & Trạng thái dịch vụ | HTTP | `modelName` trả về | Kết quả & Log xác minh |
+|---|---|---:|---|---|
+| **1. CV trực tiếp** | 4 ảnh vợt cầu lông thật (`badminton_racket_0001.jpg`), `CvService :8001` đang chạy | `200 OK` | `cv-u2net-siamese-v1` | `conditionStatus="INTACT"`, `damageScore=15`, `confidence=0.87` (`>= 0.75`), trả đủ `findings` & `recommendation`. |
+| **2A. Fallback `low_confidence`** | 4 ảnh tối/mờ, `CvService :8001` đang chạy | `200 OK` | `stub` | CV hạ `confidence=0.25 < 0.75` → log `WARN ... reason=low_confidence`, tự động fallback thành công. |
+| **2B. Fallback `cv_unavailable`** | Dừng hẳn `CvService :8001` trong lúc `Backend :8080` vẫn chạy | `200 OK` | `stub` | Log `WARN ... reason=cv_unavailable`, tự động fallback trong `13 ms`, **không trả `500`**. |
+
+### 1.5. Đánh giá mô hình ML/CV (`SiameseDamageNet` — Class-Agnostic 2 tầng)
+
+- **Kiến trúc:** Tầng 1 tách nền tiền cảnh tổng quát bằng `U2-Net` (`rembg` — `u2netp` ONNX) đưa về nền xám trung tính `RGB(128,128,128)` kèm tight-crop + letterbox vuông; Tầng 2 mạng Siamese dùng backbone `MobileNetV3-Small` (2 nhánh đầu ra `damage_score` `[0..100]` và `class_logits` 4 lớp `INTACT | MINOR_WEAR | DAMAGED | SEVERE_DAMAGE`).
+- **Dữ liệu huấn luyện thật:** Tải & làm sạch **`1.090`** ảnh dụng cụ thể thao thật (vợt cầu lông/tennis/pickleball, bóng đá/rổ/chuyền, giày đinh, găng thủ môn, ống cầu, áo bib) → **`1.074`** ảnh tách nền sạch bằng `u2netp` (loại `16` ảnh `fallback_used=True`), chia cố định theo ảnh gốc (`seed=42`, 85% / 15%) gồm **`912` ảnh train / `162` ảnh val** (không rò rỉ dữ liệu).
+- **Kết quả huấn luyện GPU CUDA (NVIDIA GeForce GTX 1650, `amp=True`, `AdamW` phân tầng LR + `CosineAnnealingLR`, 25 epoch):**
+  - **Best checkpoint:** epoch **`16 / 25`** (`val_loss = 0.5389`)
+  - **`val_acc`:** **`76.39%`** (4 lớp) | **`val_mae_score`:** **`9.91 / 100`**
+  - **Kích thước model ONNX xuất ra (`CvService/models/siamese_damage.onnx`, opset 17):** **`5.89 MB`**
+- **Kiểm chứng trên 3 mẫu ảnh thật từ tập `val` (chưa từng thấy khi train):**
+  - **Case A (áo bib xoay `12°` + tăng sáng `+15%`):** `INTACT`, `damageScore = 14.0`, `confidence = 0.83`
+  - **Case B (găng tay thủ môn + vết xước/mảng trầy nhỏ):** `MINOR_WEAR`, `damageScore = 38.4`, `confidence = 0.46`
+  - **Case C (vợt pickleball + vết rách/nứt lớn):** `DAMAGED`, `damageScore = 70.5`, `confidence = 0.51`
+
+### 1.6. Phân tích các phần chưa được kiểm thử (Coverage Gaps) & Hướng khắc phục
 
 | Vùng chưa cover / Coverage thấp | Lý do hiện tại | Hướng khắc phục |
 |---|---|---|
@@ -179,4 +207,4 @@ Kiểm tra `EXPLAIN` trên truy vấn sinh ra từ `VenueRepository.SEARCH_CANDI
 | **Aggregated — RPS** | 90.53 req/s | 90.66 req/s | **+0.14%** *(chạm trần think-time 50 VU)* |
 | **Tỷ lệ lỗi (Failures)** | 0.00% | 0.00% | Ổn định 100% |
 
-Sau khi áp dụng tối ưu, chạy lại toàn bộ offline test suite (`69/69 PASS`), xác nhận không gây hồi quy (regression) trên bất kỳ chức năng nào.
+Sau khi áp dụng tối ưu và bổ sung các tính năng mới (`V006`, `CvService` Hybrid), chạy lại toàn bộ offline test suite (`80/80 PASS` ở Backend, `4/4 PASS` ở `CvService`), xác nhận không gây hồi quy (regression) trên bất kỳ chức năng nào.

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PaymentController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">PaymentController.java</span></div><h1>PaymentController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Payment;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.service.PaymentService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(&quot;/payments&quot;)
+@RequiredArgsConstructor
+public class PaymentController {
+
+    private final PaymentService paymentService;
+    private final AccessRules access;
+
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Payment&gt; getPaymentById(@PathVariable Long id) {
+<span class="nc" id="L23">        Payment payment = paymentService.getPaymentById(id);</span>
+<span class="nc" id="L24">        access.requireBookingAccess(payment.getBooking());</span>
+<span class="nc" id="L25">        return ResponseEntity.ok(payment);</span>
+    }
+
+    @RequestMapping(path = &quot;/{id}/confirm&quot;, method = {RequestMethod.POST, RequestMethod.PATCH})
+    public ResponseEntity&lt;Payment&gt; confirmPayment(
+            @PathVariable Long id,
+            @RequestBody(required = false) ConfirmInput input) {
+<span class="fc" id="L32">        Payment payment = paymentService.getPaymentById(id);</span>
+<span class="fc" id="L33">        access.requireBookingOwner(payment.getBooking());</span>
+<span class="pc bpc" id="L34" title="1 of 2 branches missed.">        String ref = input == null ? null : input.transactionRef();</span>
+<span class="pc bpc" id="L35" title="2 of 4 branches missed.">        if (ref != null &amp;&amp; ref.strip().length() &gt; 100) {</span>
+<span class="nc" id="L36">            String message = &quot;transactionRef must not exceed 100 characters.&quot;;</span>
+<span class="nc" id="L37">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, message,</span>
+<span class="nc" id="L38">                    FieldError.of(&quot;transactionRef&quot;, &quot;Size&quot;, message, ref));</span>
+        }
+<span class="fc" id="L40">        return ResponseEntity.ok(paymentService.confirmPayment(id, ref));</span>
+    }
+
+    @RequestMapping(path = &quot;/{id}/cancel&quot;, method = {RequestMethod.POST, RequestMethod.PATCH})
+    public ResponseEntity&lt;Payment&gt; cancelPayment(@PathVariable Long id) {
+<span class="fc" id="L45">        Payment payment = paymentService.getPaymentById(id);</span>
+<span class="fc" id="L46">        access.requireBookingAccess(payment.getBooking());</span>
+<span class="fc" id="L47">        return ResponseEntity.ok(paymentService.cancelPayment(id));</span>
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+<span class="fc" id="L51">    public record ConfirmInput(String transactionRef) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CloudinaryRentalPhotoDownloader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">CloudinaryRentalPhotoDownloader.java</span></div><h1>CloudinaryRentalPhotoDownloader.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.entity.RentalPhoto;
+import group4.backend.soa.error.ApiException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+public class CloudinaryRentalPhotoDownloader implements RentalPhotoDownloader {
+    private final CloudinaryRentalPhotos cloudinary;
+
+    @Override
+    public DownloadedPhoto download(RentalPhoto photo) {
+<span class="nc bnc" id="L15" title="All 2 branches missed.">        if (photo == null) {</span>
+<span class="nc" id="L16">            throw ApiException.badGateway(&quot;UPSTREAM_STORAGE_ERROR&quot;, &quot;Rental photo metadata is missing.&quot;);</span>
+        }
+<span class="nc" id="L18">        String contentType = photo.getContentType();</span>
+<span class="nc bnc" id="L19" title="All 4 branches missed.">        if (photo.getCloudinaryPublicId() != null &amp;&amp; !photo.getCloudinaryPublicId().isBlank()) {</span>
+<span class="nc" id="L20">            byte[] bytes = cloudinary.download(photo.getCloudinaryPublicId(), contentType);</span>
+<span class="nc bnc" id="L21" title="All 4 branches missed.">            if (photo.getContentSha256() != null &amp;&amp; !photo.getContentSha256().isBlank()</span>
+<span class="nc bnc" id="L22" title="All 2 branches missed.">                    &amp;&amp; !CloudinaryRentalPhotos.sha256(bytes).equals(photo.getContentSha256())) {</span>
+<span class="nc" id="L23">                throw ApiException.badGateway(&quot;UPSTREAM_STORAGE_ERROR&quot;,</span>
+                        &quot;Image storage provider returned data whose integrity checksum does not match.&quot;);
+            }
+<span class="nc" id="L26">            return new DownloadedPhoto(bytes, contentType);</span>
+        }
+<span class="nc bnc" id="L28" title="All 4 branches missed.">        if (photo.getImage() != null &amp;&amp; photo.getImage().length &gt; 0) {</span>
+<span class="nc" id="L29">            return new DownloadedPhoto(photo.getImage(), contentType);</span>
+        }
+<span class="nc" id="L31">        throw ApiException.badGateway(&quot;UPSTREAM_STORAGE_ERROR&quot;,</span>
+<span class="nc" id="L32">                &quot;Rental photo #&quot; + photo.getId() + &quot; has no stored image content.&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

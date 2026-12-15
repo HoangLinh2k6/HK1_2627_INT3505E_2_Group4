@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CourtController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">CourtController.java</span></div><h1>CourtController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Court;
+import group4.backend.soa.entity.SportType;
+import group4.backend.soa.enums.CourtStatus;
+import group4.backend.soa.error.ApiErrorResponse;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.CourtSchedule;
+import group4.backend.soa.service.CourtService;
+import group4.backend.soa.service.SportTypeService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(&quot;/courts&quot;)
+@RequiredArgsConstructor
+public class CourtController {
+    private final CourtService courtService;
+    private final SportTypeService sportTypeService;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;Court&gt;&gt; getCourtsByVenueId(@RequestParam(required = false) Long venueId) {
+<span class="nc bnc" id="L35" title="All 2 branches missed.">        var courts = venueId == null ? courtService.getAllCourts() : courtService.getCourtsByVenueId(venueId);</span>
+<span class="nc" id="L36">        return ResponseEntity.ok(courts.stream().filter(access::canSee).toList());</span>
+    }
+
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Court&gt; getCourtById(@PathVariable Long id) {
+<span class="nc" id="L41">        Court court = courtService.getCourtById(id);</span>
+<span class="nc" id="L42">        access.requireVisible(court);</span>
+<span class="nc" id="L43">        return ResponseEntity.ok(court);</span>
+    }
+
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Court&gt; updateCourt(@PathVariable Long id, @RequestBody UpdateCourtInput input) {
+<span class="fc" id="L48">        Court current = courtService.getCourtById(id);</span>
+<span class="fc" id="L49">        access.requireOwner(current.getVenue());</span>
+<span class="fc" id="L50">        Validators.validateCourt(current);</span>
+<span class="fc" id="L51">        Court patch = new Court();</span>
+<span class="fc" id="L52">        patch.setName(input.name);</span>
+<span class="fc" id="L53">        patch.setBasePricePerHour(input.basePricePerHour);</span>
+<span class="fc" id="L54">        patch.setStatus(input.status);</span>
+<span class="fc" id="L55">        patch.setTeamSize(input.teamSize);</span>
+<span class="fc" id="L56">        patch.setDescription(input.description);</span>
+<span class="fc" id="L57">        patch.setImageKey(input.imageKey);</span>
+<span class="fc" id="L58">        patch.setSurfaceType(input.surfaceType);</span>
+<span class="fc" id="L59">        patch.setWeekendPricePerHour(input.weekendPricePerHour);</span>
+<span class="fc" id="L60">        Validators.validateCourtOptionalMetadata(patch);</span>
+<span class="pc bpc" id="L61" title="3 of 4 branches missed.">        if (input.sportType != null &amp;&amp; input.sportType.getId() != null) {</span>
+<span class="nc" id="L62">            patch.setSportType(sportTypeService.getSportTypeById(input.sportType.getId()));</span>
+        } else {
+<span class="fc" id="L64">            patch.setSportType(null);</span>
+        }
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        if (input.teamSizePresent) {</span>
+<span class="fc" id="L67">            return ResponseEntity.ok(courtService.updateCourt(id, patch, true));</span>
+        }
+<span class="nc" id="L69">        return ResponseEntity.ok(courtService.updateCourt(id, patch));</span>
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Void&gt; deleteCourt(@PathVariable Long id) {
+<span class="nc" id="L74">        access.requireOwner(courtService.getCourtById(id).getVenue());</span>
+<span class="nc" id="L75">        courtService.deleteCourt(id);</span>
+<span class="nc" id="L76">        return ResponseEntity.noContent().build();</span>
+    }
+
+    @GetMapping(&quot;/{courtId}/availability&quot;)
+    public ResponseEntity&lt;Object&gt; getAvailability(@PathVariable Long courtId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+<span class="nc" id="L82">        access.requireVisible(courtService.getCourtById(courtId));</span>
+<span class="nc" id="L83">        return ResponseEntity.ok(courtService.getAvailability(courtId, date));</span>
+    }
+
+    private static final String QUOTE_V1_SUNSET = &quot;Wed, 30 Jun 2027 23:59:59 GMT&quot;;
+
+    @GetMapping(&quot;/{courtId}/quote&quot;)
+    public ResponseEntity&lt;Object&gt; getQuote(
+            @PathVariable Long courtId,
+            @RequestParam String start,
+            @RequestParam String end,
+            @RequestHeader(value = &quot;X-API-Version&quot;, required = false) String apiVersion) {
+<span class="pc bpc" id="L94" title="1 of 4 branches missed.">        String version = (apiVersion == null || apiVersion.isBlank()) ? &quot;1&quot; : apiVersion.trim();</span>
+<span class="fc bfc" id="L95" title="All 4 branches covered.">        if (!&quot;1&quot;.equals(version) &amp;&amp; !&quot;2&quot;.equals(version)) {</span>
+<span class="fc" id="L96">            throw ApiException.badRequest(</span>
+                    &quot;UNSUPPORTED_API_VERSION&quot;,
+                    &quot;Unsupported X-API-Version '&quot; + version + &quot;'. Supported versions for GET /courts/{courtId}/quote are: 1, 2.&quot;,
+<span class="fc" id="L99">                    ApiErrorResponse.FieldError.of(&quot;X-API-Version&quot;, &quot;UNSUPPORTED_VERSION&quot;,</span>
+                            &quot;Supported versions are 1 and 2.&quot;, version)
+            );
+        }
+
+<span class="fc" id="L104">        Court court = courtService.getCourtById(courtId);</span>
+<span class="fc" id="L105">        access.requireVisible(court);</span>
+<span class="fc" id="L106">        var parsedStart = CourtSchedule.parseTime(&quot;start&quot;, start);</span>
+<span class="fc" id="L107">        var parsedEnd = CourtSchedule.parseTime(&quot;end&quot;, end);</span>
+<span class="fc" id="L108">        Object rawQuote = courtService.getQuote(courtId, parsedStart, parsedEnd);</span>
+
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        if (&quot;1&quot;.equals(version)) {</span>
+<span class="fc" id="L111">            return ResponseEntity.ok()</span>
+<span class="fc" id="L112">                    .header(&quot;X-API-Version-Served&quot;, &quot;1&quot;)</span>
+<span class="fc" id="L113">                    .header(&quot;Deprecation&quot;, &quot;true&quot;)</span>
+<span class="fc" id="L114">                    .header(&quot;Sunset&quot;, QUOTE_V1_SUNSET)</span>
+<span class="fc" id="L115">                    .header(HttpHeaders.LINK, &quot;&lt;/api/v1/courts/&quot; + courtId + &quot;/quote&gt;; rel=\&quot;successor-version\&quot;&quot;)</span>
+<span class="fc" id="L116">                    .body(rawQuote);</span>
+        }
+
+<span class="fc" id="L119">        CourtService.Quote quote = (CourtService.Quote) rawQuote;</span>
+<span class="pc bpc" id="L120" title="2 of 4 branches missed.">        String currency = (quote.currency() == null || quote.currency().isBlank()) ? &quot;VND&quot; : quote.currency();</span>
+<span class="fc" id="L121">        Money baseRate = toMoney(CourtSchedule.baseRateFor(court, parsedStart), currency);</span>
+<span class="fc" id="L122">        Money total = toMoney(quote.totalPrice(), currency);</span>
+<span class="pc bpc" id="L123" title="1 of 2 branches missed.">        List&lt;QuoteLineV2&gt; lines = quote.lines() == null ? List.of() : quote.lines().stream()</span>
+<span class="fc" id="L124">                .map(line -&gt; new QuoteLineV2(line.startTime(), line.endTime(), toMoney(line.amount(), currency)))</span>
+<span class="fc" id="L125">                .toList();</span>
+<span class="fc" id="L126">        QuoteV2 quoteV2 = new QuoteV2(</span>
+                &quot;2&quot;,
+<span class="fc" id="L128">                quote.courtId(),</span>
+<span class="fc" id="L129">                quote.startTime(),</span>
+<span class="fc" id="L130">                quote.endTime(),</span>
+<span class="fc" id="L131">                quote.durationMinutes(),</span>
+<span class="fc" id="L132">                CourtSchedule.ZONE.getId(),</span>
+<span class="fc" id="L133">                quote.available(),</span>
+                baseRate,
+                total,
+                lines
+        );
+<span class="fc" id="L138">        return ResponseEntity.ok()</span>
+<span class="fc" id="L139">                .header(&quot;X-API-Version-Served&quot;, &quot;2&quot;)</span>
+<span class="fc" id="L140">                .body(quoteV2);</span>
+    }
+
+    private static Money toMoney(BigDecimal value, String currency) {
+<span class="pc bpc" id="L144" title="1 of 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L145">            return null;</span>
+        }
+<span class="fc" id="L147">        return new Money(value.setScale(0, RoundingMode.HALF_UP).longValue(), currency);</span>
+    }
+
+<span class="fc" id="L150">    public record Money(long amount, String currency) {}</span>
+
+<span class="fc" id="L152">    public record QuoteLineV2(String startTime, String endTime, Money price) {}</span>
+
+<span class="fc" id="L154">    public record QuoteV2(</span>
+            String apiVersion,
+            String courtId,
+            String startTime,
+            String endTime,
+            long durationMinutes,
+            String timezone,
+            boolean available,
+            Money baseRate,
+            Money total,
+            List&lt;QuoteLineV2&gt; lines
+    ) {}
+
+    // Tracks explicit null assignment on teamSize when switching from a team sport to an individual sport.
+    @JsonIgnoreProperties(ignoreUnknown = true)
+<span class="fc" id="L169">    public static class UpdateCourtInput {</span>
+        public String name;
+        public SportType sportType;
+        public BigDecimal basePricePerHour;
+        public CourtStatus status;
+        public Integer teamSize;
+        public boolean teamSizePresent;
+        public String description;
+        public String imageKey;
+        public String surfaceType;
+        public BigDecimal weekendPricePerHour;
+
+        @JsonSetter(&quot;teamSize&quot;)
+        public void setTeamSize(Integer teamSize) {
+<span class="fc" id="L183">            this.teamSize = teamSize;</span>
+<span class="fc" id="L184">            this.teamSizePresent = true;</span>
+<span class="fc" id="L185">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

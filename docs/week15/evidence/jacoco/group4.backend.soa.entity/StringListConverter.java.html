@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StringListConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.entity</a> &gt; <span class="el_source">StringListConverter.java</span></div><h1>StringListConverter.java</h1><pre class="source lang-java linenums">package group4.backend.soa.entity;
+
+import jakarta.persistence.AttributeConverter;
+import jakarta.persistence.Converter;
+import java.util.Arrays;
+import java.util.List;
+
+// Stores short string lists such as venue amenity keys in a single comma-delimited VARCHAR column.
+@Converter
+<span class="fc" id="L10">public class StringListConverter implements AttributeConverter&lt;List&lt;String&gt;, String&gt; {</span>
+    @Override
+    public String convertToDatabaseColumn(List&lt;String&gt; attribute) {
+<span class="pc bpc" id="L13" title="2 of 4 branches missed.">        if (attribute == null || attribute.isEmpty()) {</span>
+<span class="nc" id="L14">            return null;</span>
+        }
+<span class="fc" id="L16">        List&lt;String&gt; cleaned = attribute.stream()</span>
+<span class="pc bpc" id="L17" title="2 of 4 branches missed.">                .filter(item -&gt; item != null &amp;&amp; !item.isBlank())</span>
+<span class="fc" id="L18">                .map(String::strip)</span>
+<span class="fc" id="L19">                .distinct()</span>
+<span class="fc" id="L20">                .toList();</span>
+<span class="pc bpc" id="L21" title="1 of 2 branches missed.">        return cleaned.isEmpty() ? null : String.join(&quot;,&quot;, cleaned);</span>
+    }
+
+    @Override
+    public List&lt;String&gt; convertToEntityAttribute(String dbData) {
+<span class="pc bpc" id="L26" title="2 of 4 branches missed.">        if (dbData == null || dbData.isBlank()) {</span>
+<span class="nc" id="L27">            return null;</span>
+        }
+<span class="fc" id="L29">        return Arrays.stream(dbData.split(&quot;,&quot;))</span>
+<span class="fc" id="L30">                .map(String::strip)</span>
+<span class="pc bpc" id="L31" title="1 of 2 branches missed.">                .filter(item -&gt; !item.isEmpty())</span>
+<span class="fc" id="L32">                .toList();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

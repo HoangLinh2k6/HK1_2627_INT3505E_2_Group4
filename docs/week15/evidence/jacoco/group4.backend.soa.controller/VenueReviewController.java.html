@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VenueReviewController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">VenueReviewController.java</span></div><h1>VenueReviewController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.controller.ReviewController.View;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.BookingService;
+import group4.backend.soa.service.ReviewService;
+import group4.backend.soa.service.VenueService;
+import group4.backend.soa.entity.Review;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+
+@RestController
+@RequestMapping(&quot;/venues/{venueId}/reviews&quot;)
+@RequiredArgsConstructor
+public class VenueReviewController {
+    private final ReviewService reviewService;
+    private final BookingService bookingService;
+    private final VenueService venueService;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;Page&lt;View&gt;&gt; getReviewsByVenueId(
+            @PathVariable Long venueId,
+            @PageableDefault(
+                page = Validators.DEFAULT_PAGE,
+                size = Validators.DEFAULT_PAGE_SIZE
+            ) Pageable pageable) {
+<span class="nc" id="L43">        access.requireVisible(venueService.getVenueById(venueId));</span>
+<span class="nc" id="L44">        return ResponseEntity.ok(reviewService.getReviewsByVenueId(venueId, pageable).map(View::from));</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;View&gt; createReview(@PathVariable Long venueId, @Valid @RequestBody Create input) {
+<span class="nc" id="L49">        var booking = bookingService.getBookingById(input.bookingId());</span>
+<span class="nc" id="L50">        access.requireCustomerBooking(booking);</span>
+<span class="nc" id="L51">        var venue = booking.getCourt().getVenue();</span>
+<span class="nc bnc" id="L52" title="All 2 branches missed.">        if (!venueId.equals(venue.getId())) {</span>
+<span class="nc" id="L53">            throw AccessRules.notFound(&quot;Booking&quot;, input.bookingId());</span>
+        }
+<span class="nc bnc" id="L55" title="All 2 branches missed.">        if (booking.getStatus() != BookingStatus.COMPLETED) {</span>
+<span class="nc" id="L56">            throw ApiException.conflict(&quot;BOOKING_NOT_COMPLETED&quot;,</span>
+<span class="nc" id="L57">                    &quot;Booking #&quot; + input.bookingId() + &quot; cannot be reviewed because its current status is &quot;</span>
+<span class="nc" id="L58">                            + booking.getStatus() + &quot; (only COMPLETED bookings can be reviewed).&quot;);</span>
+        }
+<span class="nc" id="L60">        Review review = new Review();</span>
+<span class="nc" id="L61">        review.setVenue(venue);</span>
+<span class="nc" id="L62">        review.setBooking(booking);</span>
+<span class="nc" id="L63">        review.setUser(booking.getUser());</span>
+<span class="nc" id="L64">        review.setRating(input.rating());</span>
+<span class="nc" id="L65">        review.setComment(input.comment());</span>
+<span class="nc" id="L66">        return ResponseEntity.status(HttpStatus.CREATED).body(View.from(reviewService.createReview(review)));</span>
+    }
+
+<span class="nc" id="L69">    public record Create(</span>
+            @NotNull(message = &quot;bookingId is required.&quot;)
+            @Positive(message = &quot;bookingId must be a positive integer.&quot;)
+            Long bookingId,
+            @NotNull(message = &quot;Rating is required.&quot;)
+            @Min(value = 1, message = &quot;Rating must be between 1 and 5.&quot;)
+            @Max(value = 5, message = &quot;Rating must be between 1 and 5.&quot;)
+            Integer rating,
+            @NotBlank(message = &quot;Comment is required.&quot;)
+            @Size(min = 3, max = 1000, message = &quot;Comment must be between 3 and 1000 characters.&quot;)
+            String comment) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

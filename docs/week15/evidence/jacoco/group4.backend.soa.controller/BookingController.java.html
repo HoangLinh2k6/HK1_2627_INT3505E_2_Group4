@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BookingController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">BookingController.java</span></div><h1>BookingController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.BookingService;
+import group4.backend.soa.service.CourtSchedule;
+import group4.backend.soa.service.UserService;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.entity.Court;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+
+@RestController
+@RequestMapping(&quot;/bookings&quot;)
+@RequiredArgsConstructor
+public class BookingController {
+    private final BookingService bookingService;
+    private final UserService userService;
+    private final AccessRules access;
+
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Booking&gt; getBookingById(@PathVariable Long id) {
+<span class="fc" id="L28">        Booking booking = bookingService.getBookingById(id);</span>
+<span class="nc" id="L29">        access.requireBookingAccess(booking);</span>
+<span class="nc" id="L30">        return ResponseEntity.ok(booking);</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;Booking&gt; createBooking(@RequestBody Create input,
+            @RequestHeader(name = &quot;Idempotency-Key&quot;, required = false) String requestKey) {
+<span class="fc" id="L36">        Validators.validateBooking(input, requestKey);</span>
+<span class="fc" id="L37">        var booking = new Booking();</span>
+<span class="fc" id="L38">        var court = new Court();</span>
+<span class="fc" id="L39">        court.setId(input.court().id());</span>
+<span class="fc" id="L40">        booking.setStartTime(CourtSchedule.parseTime(&quot;startTime&quot;, input.startTime()));</span>
+<span class="fc" id="L41">        booking.setEndTime(CourtSchedule.parseTime(&quot;endTime&quot;, input.endTime()));</span>
+<span class="fc" id="L42">        booking.setUser(userService.getUserById(access.userId()));</span>
+<span class="fc" id="L43">        booking.setCourt(court);</span>
+<span class="fc" id="L44">        booking.setRequestKey(requestKey);</span>
+<span class="pc bpc" id="L45" title="2 of 4 branches missed.">        if (input.note() != null &amp;&amp; !input.note().isBlank()) {</span>
+<span class="fc" id="L46">            booking.setNote(input.note().strip());</span>
+        }
+<span class="fc" id="L48">        return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.createBooking(booking));</span>
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+<span class="fc" id="L52">    public record Create(CourtReference court, String startTime, String endTime, String note) {}</span>
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+<span class="fc" id="L55">    public record CourtReference(Long id) {}</span>
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+<span class="fc" id="L58">    public record Cancel(String reason) {}</span>
+
+    @RequestMapping(path = &quot;/{id}/confirm&quot;, method = {RequestMethod.PATCH, RequestMethod.POST})
+    public ResponseEntity&lt;Void&gt; confirmBooking(@PathVariable Long id) {
+<span class="fc" id="L62">        access.requireBookingOwner(bookingService.getBookingById(id));</span>
+<span class="fc" id="L63">        bookingService.confirmBooking(id);</span>
+<span class="fc" id="L64">        return ResponseEntity.ok().build();</span>
+    }
+
+    @RequestMapping(path = &quot;/{id}/complete&quot;, method = {RequestMethod.PATCH, RequestMethod.POST})
+    public ResponseEntity&lt;Void&gt; completeBooking(@PathVariable Long id) {
+<span class="nc" id="L69">        access.requireBookingOwner(bookingService.getBookingById(id));</span>
+<span class="nc" id="L70">        bookingService.completeBooking(id);</span>
+<span class="nc" id="L71">        return ResponseEntity.ok().build();</span>
+    }
+
+    @RequestMapping(path = &quot;/{id}/cancel&quot;, method = {RequestMethod.PATCH, RequestMethod.POST})
+    public ResponseEntity&lt;Void&gt; cancelBooking(@PathVariable Long id, @RequestBody(required = false) Cancel input) {
+<span class="fc" id="L76">        access.requireBookingAccess(bookingService.getBookingById(id));</span>
+<span class="pc bpc" id="L77" title="2 of 6 branches missed.">        if (input != null &amp;&amp; input.reason() != null &amp;&amp; input.reason().strip().length() &gt; 300) {</span>
+<span class="nc" id="L78">            String message = &quot;Cancel reason must not exceed 300 characters.&quot;;</span>
+<span class="nc" id="L79">            throw ApiException.badRequest(&quot;VALIDATION_ERROR&quot;, message,</span>
+<span class="nc" id="L80">                    FieldError.of(&quot;reason&quot;, &quot;Size&quot;, message));</span>
+        }
+<span class="pc bpc" id="L82" title="2 of 6 branches missed.">        if (input != null &amp;&amp; input.reason() != null &amp;&amp; !input.reason().isBlank()) {</span>
+<span class="fc" id="L83">            bookingService.cancelBooking(id, input.reason().strip());</span>
+        } else {
+<span class="fc" id="L85">            bookingService.cancelBooking(id);</span>
+        }
+<span class="fc" id="L87">        return ResponseEntity.ok().build();</span>
+    }
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

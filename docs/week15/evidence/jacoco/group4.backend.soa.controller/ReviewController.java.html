@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReviewController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">ReviewController.java</span></div><h1>ReviewController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.repository.ReviewRepository;
+import group4.backend.soa.service.ReviewService;
+import group4.backend.soa.entity.Review;
+import group4.backend.soa.enums.BookingStatus;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.LocalDateTime;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.ResponseEntity;
+import java.util.List;
+
+@RestController
+@RequestMapping(&quot;/reviews&quot;)
+@RequiredArgsConstructor
+public class ReviewController {
+    private final ReviewService reviewService;
+    private final ReviewRepository reviewRepository;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;View&gt;&gt; getAllReviews() {
+<span class="nc" id="L30">        return ResponseEntity.ok(reviewRepository.findAll().stream()</span>
+<span class="nc bnc" id="L31" title="All 4 branches missed.">                .filter(review -&gt; access.canSee(review.getVenue()) &amp;&amp; verified(review))</span>
+<span class="nc" id="L32">                .map(View::from).toList());</span>
+    }
+
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;View&gt; updateReview(@PathVariable Long id, @Valid @RequestBody Edit input) {
+<span class="nc" id="L37">        requireAuthor(id);</span>
+<span class="nc" id="L38">        Review edit = new Review();</span>
+<span class="nc" id="L39">        edit.setRating(input.rating());</span>
+<span class="nc" id="L40">        edit.setComment(input.comment());</span>
+<span class="nc" id="L41">        reviewService.updateReview(id, edit);</span>
+<span class="nc" id="L42">        return ResponseEntity.ok(View.from(reviewService.getReviewById(id)));</span>
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Void&gt; deleteReview(@PathVariable Long id) {
+<span class="nc" id="L47">        requireAuthor(id);</span>
+<span class="nc" id="L48">        reviewService.deleteReview(id);</span>
+<span class="nc" id="L49">        return ResponseEntity.noContent().build();</span>
+    }
+
+    private void requireAuthor(Long id) {
+<span class="nc" id="L53">        Review review = reviewService.getReviewById(id);</span>
+<span class="nc bnc" id="L54" title="All 2 branches missed.">        if (!access.userId().equals(review.getUser().getId())) {</span>
+<span class="nc" id="L55">            throw AccessRules.notFound(&quot;Review&quot;, id);</span>
+        }
+<span class="nc" id="L57">    }</span>
+
+     static boolean verified(Review review) {
+<span class="nc" id="L60">        var booking = review.getBooking();</span>
+<span class="nc bnc" id="L61" title="All 2 branches missed.">        return booking.getStatus() == BookingStatus.COMPLETED</span>
+<span class="nc bnc" id="L62" title="All 2 branches missed.">                &amp;&amp; booking.getUser().getId().equals(review.getUser().getId())</span>
+<span class="nc bnc" id="L63" title="All 2 branches missed.">                &amp;&amp; booking.getCourt().getVenue().getId().equals(review.getVenue().getId());</span>
+    }
+
+<span class="fc" id="L66">    public record Edit(</span>
+            @NotNull(message = &quot;Rating is required.&quot;)
+            @Min(value = 1, message = &quot;Rating must be between 1 and 5.&quot;)
+            @Max(value = 5, message = &quot;Rating must be between 1 and 5.&quot;)
+            Integer rating,
+            @NotBlank(message = &quot;Comment is required.&quot;)
+            @Size(min = 3, max = 1000, message = &quot;Comment must be between 3 and 1000 characters.&quot;)
+            String comment) {}
+
+<span class="nc" id="L75">    public record View(Long id, Reference venue, Reference booking, Author user, Integer rating, String comment,</span>
+                       LocalDateTime createdAt) {
+        static View from(Review review) {
+<span class="nc" id="L78">            return new View(review.getId(), new Reference(review.getVenue().getId()),</span>
+<span class="nc" id="L79">                    new Reference(review.getBooking().getId()),</span>
+<span class="nc" id="L80">                    new Author(review.getUser().getId(), review.getUser().getFullName()),</span>
+<span class="nc" id="L81">                    review.getRating(), review.getComment(), review.getCreatedAt());</span>
+        }
+    }
+
+<span class="nc" id="L85">    public record Reference(Long id) {}</span>
+
+<span class="nc" id="L87">    public record Author(Long id, String fullName) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

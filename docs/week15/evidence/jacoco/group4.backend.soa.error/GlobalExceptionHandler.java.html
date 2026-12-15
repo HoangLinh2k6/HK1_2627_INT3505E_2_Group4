@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GlobalExceptionHandler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.error</a> &gt; <span class="el_source">GlobalExceptionHandler.java</span></div><h1>GlobalExceptionHandler.java</h1><pre class="source lang-java linenums">package group4.backend.soa.error;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.MismatchedInputException;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+<span class="fc" id="L56">    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);</span>
+
+    private final ObjectProvider&lt;Clock&gt; clockProvider;
+
+<span class="fc" id="L60">    public GlobalExceptionHandler(ObjectProvider&lt;Clock&gt; clockProvider) {</span>
+<span class="fc" id="L61">        this.clockProvider = clockProvider;</span>
+<span class="fc" id="L62">    }</span>
+
+    @ExceptionHandler(AiServiceException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleAiServiceException(AiServiceException ex, HttpServletRequest request) {
+<span class="fc" id="L66">        return respond(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, ex.getFieldErrors(), null);</span>
+    }
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleApiException(ApiException ex, HttpServletRequest request) {
+<span class="fc" id="L71">        return respond(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, ex.getFieldErrors(), null);</span>
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleResponseStatus(ResponseStatusException ex, HttpServletRequest request) {
+<span class="nc" id="L76">        String code = ApiErrorResponse.defaultCode(ex.getStatusCode().value());</span>
+<span class="nc" id="L77">        return respond(ex.getStatusCode(), code, ex.getReason(), request, null, ex.getHeaders());</span>
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleValidation(MethodArgumentNotValidException ex,
+                                                             HttpServletRequest request) {
+<span class="fc" id="L83">        List&lt;ApiErrorResponse.FieldError&gt; errors = extractBindingErrors(ex);</span>
+<span class="fc" id="L84">        String detail = summarizeValidationErrors(errors);</span>
+<span class="fc" id="L85">        return respond(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, detail, request, errors, null);</span>
+    }
+
+    @ExceptionHandler(BindException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleBindException(BindException ex, HttpServletRequest request) {
+<span class="nc" id="L90">        List&lt;ApiErrorResponse.FieldError&gt; errors = extractBindingErrors(ex);</span>
+<span class="nc" id="L91">        String detail = summarizeValidationErrors(errors);</span>
+<span class="nc" id="L92">        return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_PARAMETER&quot;, detail, request, errors, null);</span>
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMethodValidation(HandlerMethodValidationException ex,
+                                                                   HttpServletRequest request) {
+<span class="nc" id="L98">        List&lt;ApiErrorResponse.FieldError&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L99">        ex.getParameterValidationResults().forEach(result -&gt; {</span>
+<span class="nc" id="L100">            String param = result.getMethodParameter().getParameterName();</span>
+<span class="nc bnc" id="L101" title="All 2 branches missed.">            String field = param != null ? param : &quot;parameter&quot;;</span>
+<span class="nc bnc" id="L102" title="All 2 branches missed.">            for (MessageSourceResolvable resolvable : result.getResolvableErrors()) {</span>
+<span class="nc bnc" id="L103" title="All 4 branches missed.">                String code = resolvable.getCodes() != null &amp;&amp; resolvable.getCodes().length &gt; 0</span>
+<span class="nc" id="L104">                        ? resolvable.getCodes()[resolvable.getCodes().length - 1]</span>
+<span class="nc" id="L105">                        : &quot;INVALID_VALUE&quot;;</span>
+<span class="nc bnc" id="L106" title="All 2 branches missed.">                String message = resolvable.getDefaultMessage() != null</span>
+<span class="nc" id="L107">                        ? resolvable.getDefaultMessage()</span>
+<span class="nc" id="L108">                        : &quot;Invalid value&quot;;</span>
+<span class="nc" id="L109">                errors.add(ApiErrorResponse.FieldError.of(field, code, message, result.getArgument()));</span>
+<span class="nc" id="L110">            }</span>
+<span class="nc" id="L111">        });</span>
+<span class="nc" id="L112">        errors.sort(Comparator.comparing(ApiErrorResponse.FieldError::field, Comparator.nullsLast(String::compareTo)));</span>
+<span class="nc" id="L113">        String detail = summarizeValidationErrors(errors);</span>
+<span class="nc" id="L114">        return respond(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, detail, request, errors, null);</span>
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleConstraintViolation(ConstraintViolationException ex,
+                                                                      HttpServletRequest request) {
+<span class="nc" id="L120">        List&lt;ApiErrorResponse.FieldError&gt; errors = ex.getConstraintViolations().stream()</span>
+<span class="nc" id="L121">                .map(this::toFieldError)</span>
+<span class="nc" id="L122">                .sorted(Comparator.comparing(ApiErrorResponse.FieldError::field, Comparator.nullsLast(String::compareTo)))</span>
+<span class="nc" id="L123">                .toList();</span>
+<span class="nc" id="L124">        String detail = summarizeValidationErrors(errors);</span>
+<span class="nc" id="L125">        return respond(HttpStatus.BAD_REQUEST, &quot;VALIDATION_ERROR&quot;, detail, request, errors, null);</span>
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleTypeMismatch(MethodArgumentTypeMismatchException ex,
+                                                               HttpServletRequest request) {
+<span class="fc" id="L131">        String name = ex.getName();</span>
+<span class="fc" id="L132">        Class&lt;?&gt; requiredType = ex.getRequiredType();</span>
+<span class="fc" id="L133">        Object value = ex.getValue();</span>
+<span class="fc" id="L134">        String message = formatTypeMismatchMessage(name, requiredType, value);</span>
+<span class="pc bpc" id="L135" title="2 of 4 branches missed.">        String fieldCode = requiredType != null &amp;&amp; requiredType.isEnum() ? &quot;INVALID_ENUM&quot; : &quot;TYPE_MISMATCH&quot;;</span>
+<span class="fc" id="L136">        var fieldError = ApiErrorResponse.FieldError.of(name, fieldCode, message, value);</span>
+<span class="fc" id="L137">        return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_PARAMETER&quot;, message, request, List.of(fieldError), null);</span>
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMissingParam(MissingServletRequestParameterException ex,
+                                                               HttpServletRequest request) {
+<span class="fc" id="L143">        String name = ex.getParameterName();</span>
+<span class="fc" id="L144">        String detail = &quot;Required query parameter '&quot; + name + &quot;' (&quot; + ex.getParameterType() + &quot;) is missing.&quot;;</span>
+<span class="fc" id="L145">        var fieldError = ApiErrorResponse.FieldError.of(name, &quot;MISSING_PARAMETER&quot;, detail);</span>
+<span class="fc" id="L146">        return respond(HttpStatus.BAD_REQUEST, &quot;MISSING_PARAMETER&quot;, detail, request, List.of(fieldError), null);</span>
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMissingHeader(MissingRequestHeaderException ex,
+                                                                HttpServletRequest request) {
+<span class="fc" id="L152">        String header = ex.getHeaderName();</span>
+<span class="fc" id="L153">        String detail = &quot;Required HTTP header '&quot; + header + &quot;' is missing.&quot;;</span>
+<span class="fc" id="L154">        var fieldError = ApiErrorResponse.FieldError.of(header, &quot;MISSING_HEADER&quot;, detail);</span>
+<span class="fc" id="L155">        return respond(HttpStatus.BAD_REQUEST, &quot;MISSING_HEADER&quot;, detail, request, List.of(fieldError), null);</span>
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMissingPart(MissingServletRequestPartException ex,
+                                                              HttpServletRequest request) {
+<span class="fc" id="L161">        String part = ex.getRequestPartName();</span>
+<span class="fc" id="L162">        String detail = &quot;Required multipart field '&quot; + part + &quot;' is missing.&quot;;</span>
+<span class="fc" id="L163">        var fieldError = ApiErrorResponse.FieldError.of(part, &quot;MISSING_PART&quot;, detail);</span>
+<span class="fc" id="L164">        return respond(HttpStatus.BAD_REQUEST, &quot;MISSING_PART&quot;, detail, request, List.of(fieldError), null);</span>
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleUnreadableBody(HttpMessageNotReadableException ex,
+                                                                 HttpServletRequest request) {
+<span class="fc" id="L170">        Throwable cause = ex.getCause();</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        if (cause instanceof InvalidFormatException invalidFormat) {</span>
+<span class="fc" id="L172">            String field = extractJsonPath(invalidFormat);</span>
+<span class="fc" id="L173">            Class&lt;?&gt; targetType = invalidFormat.getTargetType();</span>
+<span class="fc" id="L174">            Object rejected = invalidFormat.getValue();</span>
+<span class="pc bpc" id="L175" title="1 of 2 branches missed.">            String message = formatTypeMismatchMessage(field != null ? field : &quot;body&quot;, targetType, rejected);</span>
+<span class="pc bpc" id="L176" title="2 of 4 branches missed.">            String fieldCode = targetType != null &amp;&amp; targetType.isEnum() ? &quot;INVALID_ENUM&quot; : &quot;INVALID_FORMAT&quot;;</span>
+<span class="pc bpc" id="L177" title="1 of 2 branches missed.">            List&lt;ApiErrorResponse.FieldError&gt; errors = field != null</span>
+<span class="fc" id="L178">                    ? List.of(ApiErrorResponse.FieldError.of(field, fieldCode, message, rejected))</span>
+<span class="pc" id="L179">                    : null;</span>
+<span class="fc" id="L180">            return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_REQUEST_BODY&quot;, message, request, errors, null);</span>
+        }
+<span class="pc bpc" id="L182" title="1 of 2 branches missed.">        if (cause instanceof MismatchedInputException mismatched) {</span>
+<span class="nc" id="L183">            String field = extractJsonPath(mismatched);</span>
+<span class="nc" id="L184">            Class&lt;?&gt; targetType = mismatched.getTargetType();</span>
+            String detail;
+<span class="nc" id="L186">            List&lt;ApiErrorResponse.FieldError&gt; errors = null;</span>
+<span class="nc bnc" id="L187" title="All 2 branches missed.">            if (field != null) {</span>
+<span class="nc" id="L188">                String expected = describeExpectedType(targetType);</span>
+<span class="nc" id="L189">                detail = &quot;Invalid JSON value for field '&quot; + field + &quot;'. Expected &quot; + expected + &quot;.&quot;;</span>
+<span class="nc" id="L190">                errors = List.of(ApiErrorResponse.FieldError.of(field, &quot;TYPE_MISMATCH&quot;, detail));</span>
+<span class="nc" id="L191">            } else {</span>
+<span class="nc" id="L192">                detail = &quot;Request body is missing or does not match the expected JSON structure.&quot;;</span>
+            }
+<span class="nc" id="L194">            return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_REQUEST_BODY&quot;, detail, request, errors, null);</span>
+        }
+<span class="fc" id="L196">        String rawMessage = ex.getMessage();</span>
+<span class="pc bpc" id="L197" title="2 of 4 branches missed.">        String detail = rawMessage != null &amp;&amp; rawMessage.contains(&quot;Required request body is missing&quot;)</span>
+<span class="nc" id="L198">                ? &quot;Request body is required and must be valid JSON.&quot;</span>
+<span class="fc" id="L199">                : &quot;Malformed JSON request body. Check JSON syntax and field types.&quot;;</span>
+<span class="fc" id="L200">        return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_REQUEST_BODY&quot;, detail, request, null, null);</span>
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMaxUploadSize(MaxUploadSizeExceededException ex,
+                                                                HttpServletRequest request) {
+<span class="nc" id="L206">        String detail = &quot;Uploaded file or multipart request exceeds the maximum allowed size (5 MB per file, 6 MB per request).&quot;;</span>
+<span class="nc" id="L207">        return respond(HttpStatus.CONTENT_TOO_LARGE, &quot;PAYLOAD_TOO_LARGE&quot;, detail, request, null, null);</span>
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMultipartException(MultipartException ex,
+                                                                     HttpServletRequest request) {
+<span class="nc" id="L213">        String detail = &quot;Request must be a valid multipart/form-data upload.&quot;;</span>
+<span class="nc" id="L214">        return respond(HttpStatus.BAD_REQUEST, &quot;INVALID_MULTIPART_REQUEST&quot;, detail, request, null, null);</span>
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleUnsupportedMediaType(HttpMediaTypeNotSupportedException ex,
+                                                                       HttpServletRequest request) {
+<span class="fc" id="L220">        String supported = ex.getSupportedMediaTypes().stream()</span>
+<span class="fc" id="L221">                .map(MediaType::toString)</span>
+<span class="fc" id="L222">                .collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L223">        String detail = &quot;Content-Type '&quot; + ex.getContentType() + &quot;' is not supported.&quot;</span>
+<span class="pc bpc" id="L224" title="1 of 2 branches missed.">                + (supported.isEmpty() ? &quot;&quot; : &quot; Supported media types: &quot; + supported + &quot;.&quot;);</span>
+<span class="fc" id="L225">        return respond(HttpStatus.UNSUPPORTED_MEDIA_TYPE, &quot;UNSUPPORTED_MEDIA_TYPE&quot;, detail, request, null, null);</span>
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex,
+                                                                   HttpServletRequest request) {
+<span class="nc" id="L231">        HttpHeaders headers = new HttpHeaders();</span>
+<span class="nc" id="L232">        String supported = &quot;&quot;;</span>
+<span class="nc bnc" id="L233" title="All 4 branches missed.">        if (ex.getSupportedHttpMethods() != null &amp;&amp; !ex.getSupportedHttpMethods().isEmpty()) {</span>
+<span class="nc" id="L234">            headers.setAllow(ex.getSupportedHttpMethods());</span>
+<span class="nc" id="L235">            supported = ex.getSupportedHttpMethods().stream()</span>
+<span class="nc" id="L236">                    .map(HttpMethod::name)</span>
+<span class="nc" id="L237">                    .sorted()</span>
+<span class="nc" id="L238">                    .collect(Collectors.joining(&quot;, &quot;));</span>
+        }
+<span class="nc" id="L240">        String detail = &quot;HTTP method '&quot; + ex.getMethod() + &quot;' is not supported for this endpoint.&quot;</span>
+<span class="nc bnc" id="L241" title="All 2 branches missed.">                + (supported.isEmpty() ? &quot;&quot; : &quot; Supported methods: &quot; + supported + &quot;.&quot;);</span>
+<span class="nc" id="L242">        return respond(HttpStatus.METHOD_NOT_ALLOWED, &quot;METHOD_NOT_ALLOWED&quot;, detail, request, null, headers);</span>
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleNotFound(Exception ex, HttpServletRequest request) {
+<span class="nc" id="L247">        String detail = &quot;No endpoint or resource found for '&quot; + request.getMethod() + &quot; &quot; + request.getRequestURI() + &quot;'.&quot;;</span>
+<span class="nc" id="L248">        return respond(HttpStatus.NOT_FOUND, &quot;ENDPOINT_NOT_FOUND&quot;, detail, request, null, null);</span>
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleDataIntegrity(DataIntegrityViolationException ex,
+                                                                HttpServletRequest request) {
+<span class="fc" id="L254">        String causeMessage = deepestMessage(ex).toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L255" title="3 of 4 branches missed.">        if (causeMessage.contains(&quot;foreign key&quot;) || causeMessage.contains(&quot;parent row&quot;)</span>
+<span class="nc bnc" id="L256" title="All 2 branches missed.">                || causeMessage.contains(&quot;referential integrity&quot;)) {</span>
+<span class="fc" id="L257">            return respond(HttpStatus.CONFLICT, &quot;RESOURCE_IN_USE&quot;,</span>
+                    &quot;The operation cannot be completed because this resource is still referenced by related records.&quot;,
+                    request, null, null);
+        }
+<span class="nc bnc" id="L261" title="All 4 branches missed.">        if (causeMessage.contains(&quot;duplicate&quot;) || causeMessage.contains(&quot;unique&quot;)) {</span>
+<span class="nc" id="L262">            return respond(HttpStatus.CONFLICT, &quot;DUPLICATE_RESOURCE&quot;,</span>
+                    &quot;A record with the same unique value already exists.&quot;,
+                    request, null, null);
+        }
+<span class="nc" id="L266">        return respond(HttpStatus.CONFLICT, &quot;DATA_INTEGRITY_VIOLATION&quot;,</span>
+                &quot;The request violates a database integrity constraint.&quot;,
+                request, null, null);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity&lt;ApiErrorResponse&gt; handleUnexpected(Exception ex, HttpServletRequest request) {
+<span class="fc" id="L273">        log.error(&quot;Unhandled error while processing {} {}&quot;, request.getMethod(), request.getRequestURI(), ex);</span>
+<span class="fc" id="L274">        return respond(HttpStatus.INTERNAL_SERVER_ERROR, &quot;INTERNAL_SERVER_ERROR&quot;,</span>
+                &quot;An unexpected internal server error occurred. Please try again later.&quot;,
+                request, null, null);
+    }
+
+    private ResponseEntity&lt;ApiErrorResponse&gt; respond(HttpStatusCode status, String code, String detail,
+                                                     HttpServletRequest request,
+                                                     List&lt;ApiErrorResponse.FieldError&gt; errors,
+                                                     HttpHeaders extraHeaders) {
+<span class="fc" id="L283">        Instant now = clockProvider.getIfAvailable(Clock::systemUTC).instant();</span>
+<span class="fc" id="L284">        ApiErrorResponse body = ApiErrorResponse.of(status, code, detail, request.getRequestURI(), now, errors);</span>
+<span class="fc" id="L285">        HttpHeaders headers = new HttpHeaders();</span>
+<span class="pc bpc" id="L286" title="3 of 4 branches missed.">        if (extraHeaders != null &amp;&amp; !extraHeaders.isEmpty()) {</span>
+<span class="nc" id="L287">            headers.putAll(extraHeaders);</span>
+        }
+<span class="fc" id="L289">        headers.setContentType(MediaType.APPLICATION_PROBLEM_JSON);</span>
+<span class="fc" id="L290">        return new ResponseEntity&lt;&gt;(body, headers, status);</span>
+    }
+
+    private List&lt;ApiErrorResponse.FieldError&gt; extractBindingErrors(BindException ex) {
+<span class="fc" id="L294">        List&lt;ApiErrorResponse.FieldError&gt; errors = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {</span>
+<span class="fc" id="L296">            String field = fieldError.getField();</span>
+<span class="pc bpc" id="L297" title="1 of 2 branches missed.">            String code = fieldError.isBindingFailure() ? &quot;TYPE_MISMATCH&quot;</span>
+<span class="pc bpc" id="L298" title="1 of 2 branches missed.">                    : (fieldError.getCode() != null ? fieldError.getCode() : &quot;INVALID_VALUE&quot;);</span>
+            String message;
+<span class="pc bpc" id="L300" title="1 of 2 branches missed.">            if (fieldError.isBindingFailure()) {</span>
+<span class="nc" id="L301">                Class&lt;?&gt; targetType = ex.getBindingResult().getFieldType(field);</span>
+<span class="nc" id="L302">                message = formatTypeMismatchMessage(field, targetType, fieldError.getRejectedValue());</span>
+<span class="nc" id="L303">            } else {</span>
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">                message = fieldError.getDefaultMessage() != null ? fieldError.getDefaultMessage() : &quot;Invalid value&quot;;</span>
+            }
+<span class="fc" id="L306">            errors.add(ApiErrorResponse.FieldError.of(field, code, message, fieldError.getRejectedValue()));</span>
+<span class="fc" id="L307">        }</span>
+<span class="pc bpc" id="L308" title="1 of 2 branches missed.">        for (ObjectError globalError : ex.getBindingResult().getGlobalErrors()) {</span>
+<span class="nc bnc" id="L309" title="All 2 branches missed.">            String message = globalError.getDefaultMessage() != null ? globalError.getDefaultMessage() : &quot;Invalid request&quot;;</span>
+<span class="nc" id="L310">            errors.add(ApiErrorResponse.FieldError.of(globalError.getObjectName(),</span>
+<span class="nc bnc" id="L311" title="All 2 branches missed.">                    globalError.getCode() != null ? globalError.getCode() : &quot;INVALID_OBJECT&quot;, message));</span>
+<span class="nc" id="L312">        }</span>
+<span class="fc" id="L313">        errors.sort(Comparator.comparing(ApiErrorResponse.FieldError::field, Comparator.nullsLast(String::compareTo))</span>
+<span class="fc" id="L314">                .thenComparing(ApiErrorResponse.FieldError::message, Comparator.nullsLast(String::compareTo)));</span>
+<span class="fc" id="L315">        return errors;</span>
+    }
+
+    private ApiErrorResponse.FieldError toFieldError(ConstraintViolation&lt;?&gt; violation) {
+<span class="nc bnc" id="L319" title="All 2 branches missed.">        String path = violation.getPropertyPath() != null ? violation.getPropertyPath().toString() : &quot;parameter&quot;;</span>
+<span class="nc" id="L320">        int lastDot = path.lastIndexOf('.');</span>
+<span class="nc bnc" id="L321" title="All 2 branches missed.">        String field = lastDot &gt;= 0 ? path.substring(lastDot + 1) : path;</span>
+<span class="nc bnc" id="L322" title="All 2 branches missed.">        String code = violation.getConstraintDescriptor() != null</span>
+<span class="nc bnc" id="L323" title="All 2 branches missed.">                &amp;&amp; violation.getConstraintDescriptor().getAnnotation() != null</span>
+<span class="nc" id="L324">                ? violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName()</span>
+<span class="nc" id="L325">                : &quot;CONSTRAINT_VIOLATION&quot;;</span>
+<span class="nc" id="L326">        return ApiErrorResponse.FieldError.of(field, code, violation.getMessage(), violation.getInvalidValue());</span>
+    }
+
+    private static String summarizeValidationErrors(List&lt;ApiErrorResponse.FieldError&gt; errors) {
+<span class="pc bpc" id="L330" title="2 of 4 branches missed.">        if (errors == null || errors.isEmpty()) {</span>
+<span class="nc" id="L331">            return &quot;Request validation failed.&quot;;</span>
+        }
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        if (errors.size() == 1) {</span>
+<span class="fc" id="L334">            var single = errors.getFirst();</span>
+<span class="fc" id="L335">            return &quot;Validation failed for '&quot; + single.field() + &quot;': &quot; + single.message();</span>
+        }
+<span class="fc" id="L337">        String fields = errors.stream()</span>
+<span class="fc" id="L338">                .map(ApiErrorResponse.FieldError::field)</span>
+<span class="fc" id="L339">                .filter(Objects::nonNull)</span>
+<span class="fc" id="L340">                .distinct()</span>
+<span class="fc" id="L341">                .collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L342">        return &quot;Validation failed for &quot; + errors.size() + &quot; field(s): &quot; + fields + &quot;.&quot;;</span>
+    }
+
+    private static String formatTypeMismatchMessage(String name, Class&lt;?&gt; targetType, Object value) {
+<span class="pc bpc" id="L346" title="1 of 2 branches missed.">        String rejected = value == null ? &quot;null&quot; : &quot;'&quot; + value + &quot;'&quot;;</span>
+<span class="pc bpc" id="L347" title="1 of 4 branches missed.">        if (targetType != null &amp;&amp; targetType.isEnum()) {</span>
+<span class="fc" id="L348">            String allowed = Arrays.stream(targetType.getEnumConstants())</span>
+<span class="fc" id="L349">                    .map(Object::toString)</span>
+<span class="fc" id="L350">                    .collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L351">            return &quot;Invalid value &quot; + rejected + &quot; for '&quot; + name + &quot;'. Allowed values: &quot; + allowed + &quot;.&quot;;</span>
+        }
+<span class="fc" id="L353">        return &quot;Invalid value &quot; + rejected + &quot; for '&quot; + name + &quot;'. Expected &quot; + describeExpectedType(targetType) + &quot;.&quot;;</span>
+    }
+
+    private static String describeExpectedType(Class&lt;?&gt; targetType) {
+<span class="pc bpc" id="L357" title="1 of 2 branches missed.">        if (targetType == null) {</span>
+<span class="nc" id="L358">            return &quot;a valid value&quot;;</span>
+        }
+<span class="pc bpc" id="L360" title="3 of 8 branches missed.">        if (targetType == Long.class || targetType == long.class</span>
+                || targetType == Integer.class || targetType == int.class) {
+<span class="fc" id="L362">            return &quot;an integer&quot;;</span>
+        }
+<span class="pc bpc" id="L364" title="3 of 6 branches missed.">        if (targetType == BigDecimal.class || targetType == Double.class || targetType == double.class) {</span>
+<span class="nc" id="L365">            return &quot;a number&quot;;</span>
+        }
+<span class="pc bpc" id="L367" title="2 of 4 branches missed.">        if (targetType == Boolean.class || targetType == boolean.class) {</span>
+<span class="nc" id="L368">            return &quot;a boolean (true or false)&quot;;</span>
+        }
+<span class="pc bpc" id="L370" title="1 of 2 branches missed.">        if (targetType == LocalDate.class) {</span>
+<span class="fc" id="L371">            return &quot;an ISO date (YYYY-MM-DD)&quot;;</span>
+        }
+<span class="nc bnc" id="L373" title="All 2 branches missed.">        if (targetType == LocalTime.class) {</span>
+<span class="nc" id="L374">            return &quot;an ISO time (HH:mm or HH:mm:ss)&quot;;</span>
+        }
+<span class="nc bnc" id="L376" title="All 6 branches missed.">        if (targetType == LocalDateTime.class || targetType == OffsetDateTime.class || targetType == Instant.class) {</span>
+<span class="nc" id="L377">            return &quot;an ISO-8601 date-time&quot;;</span>
+        }
+<span class="nc bnc" id="L379" title="All 2 branches missed.">        if (targetType.isEnum()) {</span>
+<span class="nc" id="L380">            return &quot;one of: &quot; + Arrays.stream(targetType.getEnumConstants())</span>
+<span class="nc" id="L381">                    .map(Object::toString)</span>
+<span class="nc" id="L382">                    .collect(Collectors.joining(&quot;, &quot;));</span>
+        }
+<span class="nc" id="L384">        return &quot;a valid &quot; + targetType.getSimpleName();</span>
+    }
+
+    private static String extractJsonPath(JacksonException ex) {
+<span class="pc bpc" id="L388" title="2 of 4 branches missed.">        if (ex.getPath() == null || ex.getPath().isEmpty()) {</span>
+<span class="nc" id="L389">            return null;</span>
+        }
+<span class="fc" id="L391">        StringBuilder path = new StringBuilder();</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        for (var ref : ex.getPath()) {</span>
+<span class="pc bpc" id="L393" title="1 of 2 branches missed.">            if (ref.getPropertyName() != null) {</span>
+<span class="pc bpc" id="L394" title="1 of 2 branches missed.">                if (!path.isEmpty()) {</span>
+<span class="nc" id="L395">                    path.append('.');</span>
+                }
+<span class="fc" id="L397">                path.append(ref.getPropertyName());</span>
+<span class="nc bnc" id="L398" title="All 2 branches missed.">            } else if (ref.getIndex() &gt;= 0) {</span>
+<span class="nc" id="L399">                path.append('[').append(ref.getIndex()).append(']');</span>
+            }
+<span class="fc" id="L401">        }</span>
+<span class="pc bpc" id="L402" title="1 of 2 branches missed.">        return path.isEmpty() ? null : path.toString();</span>
+    }
+
+    private static String deepestMessage(Throwable throwable) {
+<span class="fc" id="L406">        Throwable current = throwable;</span>
+<span class="fc" id="L407">        String lastMessage = &quot;&quot;;</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">        while (current != null) {</span>
+<span class="pc bpc" id="L409" title="2 of 4 branches missed.">            if (current.getMessage() != null &amp;&amp; !current.getMessage().isBlank()) {</span>
+<span class="fc" id="L410">                lastMessage = current.getMessage();</span>
+            }
+<span class="fc" id="L412">            current = current.getCause();</span>
+        }
+<span class="fc" id="L414">        return lastMessage;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

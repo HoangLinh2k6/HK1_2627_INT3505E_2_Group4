@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AuthService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.auth</a> &gt; <span class="el_source">AuthService.java</span></div><h1>AuthService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.auth;
+
+import group4.backend.soa.entity.User;
+import group4.backend.soa.enums.Role;
+import group4.backend.soa.error.ApiErrorResponse;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.UserRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class AuthService {
+<span class="fc" id="L28">    public static final Duration ACCESS_LIFETIME = Duration.ofMinutes(15);</span>
+<span class="fc" id="L29">    public static final Duration REFRESH_LIFETIME = Duration.ofDays(7);</span>
+<span class="fc" id="L30">    private static final SecureRandom RANDOM = new SecureRandom();</span>
+<span class="fc" id="L31">    private static final Pattern TOKEN = Pattern.compile(&quot;[A-Za-z0-9_-]{43}&quot;);</span>
+    private final UserRepository users;
+    private final AuthSessionRepository sessions;
+    private final PasswordEncoder passwords;
+    private final Clock clock;
+    private final String dummyHash;
+
+<span class="fc" id="L38">    public AuthService(UserRepository users, AuthSessionRepository sessions, PasswordEncoder passwords, Clock clock) {</span>
+<span class="fc" id="L39">        this.users = users;</span>
+<span class="fc" id="L40">        this.sessions = sessions;</span>
+<span class="fc" id="L41">        this.passwords = passwords;</span>
+<span class="fc" id="L42">        this.clock = clock;</span>
+<span class="fc" id="L43">        this.dummyHash = passwords.encode(randomToken());</span>
+<span class="fc" id="L44">    }</span>
+
+    @Transactional
+    public User register(String email, String password, String fullName, String phone) {
+<span class="fc" id="L48">        validatePassword(password);</span>
+<span class="fc" id="L49">        User user = new User();</span>
+<span class="fc" id="L50">        user.setEmail(normalizeEmail(email));</span>
+<span class="fc" id="L51">        user.setFullName(fullName.strip());</span>
+<span class="fc" id="L52">        user.setPhone(phone);</span>
+<span class="fc" id="L53">        user.setRole(Role.CUSTOMER);</span>
+<span class="fc" id="L54">        user.setPasswordHash(passwords.encode(password));</span>
+        try {
+<span class="fc" id="L56">            return users.saveAndFlush(user);</span>
+<span class="nc" id="L57">        } catch (DataIntegrityViolationException e) {</span>
+<span class="nc" id="L58">            throw ApiException.conflict(&quot;EMAIL_ALREADY_EXISTS&quot;,</span>
+<span class="nc" id="L59">                    &quot;An account with email '&quot; + user.getEmail() + &quot;' already exists.&quot;);</span>
+        }
+    }
+
+    @Transactional
+    public Tokens login(String email, String password) {
+<span class="fc" id="L65">        User user = users.lockByEmail(normalizeEmail(email)).orElse(null);</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        String hash = user == null ? null : user.getPasswordHash();</span>
+<span class="pc bpc" id="L67" title="2 of 4 branches missed.">        boolean usableHash = hash != null &amp;&amp; hash.startsWith(&quot;$2&quot;);</span>
+<span class="pc bpc" id="L68" title="1 of 2 branches missed.">        boolean validPassword = password.getBytes(StandardCharsets.UTF_8).length &lt;= 72</span>
+<span class="pc bpc" id="L69" title="1 of 4 branches missed.">                &amp;&amp; passwords.matches(password, usableHash ? hash : dummyHash);</span>
+<span class="pc bpc" id="L70" title="1 of 4 branches missed.">        if (!usableHash || !validPassword) {</span>
+<span class="fc" id="L71">            throw ApiException.unauthorized(&quot;INVALID_CREDENTIALS&quot;,</span>
+                    &quot;Invalid email or password. Please verify your credentials and try again.&quot;);
+        }
+<span class="fc" id="L74">        Instant now = clock.instant();</span>
+<span class="fc" id="L75">        sessions.deleteExpiredForUser(user.getId(), now);</span>
+<span class="fc" id="L76">        AuthSession session = new AuthSession();</span>
+<span class="fc" id="L77">        session.setUser(user);</span>
+<span class="fc" id="L78">        return issue(session, now);</span>
+    }
+
+    @Transactional(readOnly = true)
+    public Optional&lt;AuthPrincipal&gt; authenticate(String accessToken) {
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">        if (!isToken(accessToken)) {</span>
+<span class="nc" id="L84">            return Optional.empty();</span>
+        }
+<span class="fc" id="L86">        Instant now = clock.instant();</span>
+<span class="fc" id="L87">        return sessions.findByAccessHash(hash(accessToken))</span>
+<span class="fc" id="L88">                .filter(session -&gt; session.getAccessExpiresAt().isAfter(now))</span>
+<span class="fc" id="L89">                .map(session -&gt; new AuthPrincipal(session.getUser().getId(), session.getUser().getRole(), session.getId()));</span>
+    }
+
+    @Transactional
+    public Tokens refresh(String refreshToken) {
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">        if (!isToken(refreshToken)) {</span>
+<span class="nc" id="L95">            throw invalidSession();</span>
+        }
+<span class="fc" id="L97">        String refreshHash = hash(refreshToken);</span>
+<span class="fc" id="L98">        AuthSession session = sessions.findByRefreshHash(refreshHash)</span>
+<span class="fc" id="L99">                .filter(found -&gt; refreshHash.equals(found.getRefreshHash())).orElseThrow(AuthService::invalidSession);</span>
+<span class="fc" id="L100">        Instant now = clock.instant();</span>
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">        if (!session.getRefreshExpiresAt().isAfter(now)) {</span>
+<span class="nc" id="L102">            throw invalidSession();</span>
+        }
+<span class="fc" id="L104">        return issue(session, now);</span>
+    }
+
+    @Transactional
+    public void logout(AuthPrincipal principal, String refreshToken) {
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">        if (isToken(refreshToken)) {</span>
+<span class="fc" id="L110">            Optional&lt;AuthSession&gt; session = sessions.findByRefreshHash(hash(refreshToken));</span>
+<span class="pc bpc" id="L111" title="3 of 6 branches missed.">            if (session.isPresent() &amp;&amp; (principal == null || session.get().getId().equals(principal.sessionId()))) {</span>
+<span class="fc" id="L112">                sessions.delete(session.get());</span>
+<span class="fc" id="L113">                return;</span>
+            }
+        }
+<span class="nc bnc" id="L116" title="All 2 branches missed.">        if (principal != null) {</span>
+<span class="nc" id="L117">            sessions.lockById(principal.sessionId()).ifPresent(sessions::delete);</span>
+        }
+<span class="nc" id="L119">    }</span>
+
+    private Tokens issue(AuthSession session, Instant now) {
+<span class="fc" id="L122">        String access = randomToken();</span>
+<span class="fc" id="L123">        String refresh = randomToken();</span>
+<span class="fc" id="L124">        session.setAccessHash(hash(access));</span>
+<span class="fc" id="L125">        session.setRefreshHash(hash(refresh));</span>
+<span class="fc" id="L126">        session.setAccessExpiresAt(now.plus(ACCESS_LIFETIME));</span>
+<span class="fc" id="L127">        session.setRefreshExpiresAt(now.plus(REFRESH_LIFETIME));</span>
+<span class="fc" id="L128">        sessions.save(session);</span>
+<span class="fc" id="L129">        return new Tokens(access, refresh, AuthUser.from(session.getUser()));</span>
+    }
+
+    static void validatePassword(String password) {
+<span class="pc bpc" id="L133" title="2 of 4 branches missed.">        if (password.length() &lt; 8 || password.getBytes(StandardCharsets.UTF_8).length &gt; 72) {</span>
+<span class="nc" id="L134">            String message = &quot;Password must be at least 8 characters and at most 72 UTF-8 bytes.&quot;;</span>
+<span class="nc" id="L135">            throw ApiException.badRequest(&quot;INVALID_PASSWORD&quot;, message,</span>
+<span class="nc" id="L136">                    ApiErrorResponse.FieldError.of(&quot;password&quot;, &quot;INVALID_PASSWORD&quot;, message));</span>
+        }
+<span class="fc" id="L138">    }</span>
+
+    static String normalizeEmail(String email) {
+<span class="fc" id="L141">        return email.strip().toLowerCase(Locale.ROOT);</span>
+    }
+
+    private static ResponseStatusException invalidSession() {
+<span class="fc" id="L145">        return ApiException.unauthorized(&quot;INVALID_REFRESH_SESSION&quot;,</span>
+                &quot;Refresh session is missing, invalid, or expired. Please log in again.&quot;);
+    }
+
+    private static boolean isToken(String value) {
+<span class="pc bpc" id="L150" title="2 of 4 branches missed.">        return value != null &amp;&amp; TOKEN.matcher(value).matches();</span>
+    }
+
+    private static String randomToken() {
+<span class="fc" id="L154">        byte[] bytes = new byte[32];</span>
+<span class="fc" id="L155">        RANDOM.nextBytes(bytes);</span>
+<span class="fc" id="L156">        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);</span>
+    }
+
+    private static String hash(String token) {
+        try {
+<span class="fc" id="L161">            return HexFormat.of().formatHex(MessageDigest.getInstance(&quot;SHA-256&quot;)</span>
+<span class="fc" id="L162">                    .digest(token.getBytes(StandardCharsets.US_ASCII)));</span>
+<span class="nc" id="L163">        } catch (NoSuchAlgorithmException e) {</span>
+<span class="nc" id="L164">            throw new IllegalStateException(e);</span>
+        }
+    }
+
+<span class="fc" id="L168">    public record Tokens(String access, String refresh, AuthUser user) {}</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

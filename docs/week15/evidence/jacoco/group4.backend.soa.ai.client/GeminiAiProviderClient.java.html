@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GeminiAiProviderClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.client</a> &gt; <span class="el_source">GeminiAiProviderClient.java</span></div><h1>GeminiAiProviderClient.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.client;
+
+import group4.backend.soa.ai.config.AiProperties;
+import group4.backend.soa.ai.dto.DamageAssessmentAiResult;
+import group4.backend.soa.ai.dto.ReviewSummaryAiResult;
+import group4.backend.soa.ai.dto.VoiceSearchAiResult;
+import group4.backend.soa.error.AiServiceException;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+public class GeminiAiProviderClient implements AiProviderClient {
+<span class="fc" id="L33">    private static final Logger log = LoggerFactory.getLogger(GeminiAiProviderClient.class);</span>
+    private static final String API_KEY_HEADER = &quot;x-goog-api-key&quot;;
+
+    private final AiProperties properties;
+    private final ApiKeyRotator keyRotator;
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+
+    public GeminiAiProviderClient(AiProperties properties, ApiKeyRotator keyRotator, ObjectMapper objectMapper) {
+<span class="fc" id="L42">        this(properties, keyRotator, createRestClient(properties.getGemini().getTimeoutSeconds()), objectMapper);</span>
+<span class="fc" id="L43">    }</span>
+
+    public GeminiAiProviderClient(
+            AiProperties properties,
+            ApiKeyRotator keyRotator,
+            RestClient restClient,
+            ObjectMapper objectMapper
+<span class="fc" id="L50">    ) {</span>
+<span class="fc" id="L51">        this.properties = properties;</span>
+<span class="fc" id="L52">        this.keyRotator = keyRotator;</span>
+<span class="fc" id="L53">        this.restClient = restClient;</span>
+<span class="fc" id="L54">        this.objectMapper = objectMapper;</span>
+<span class="fc" id="L55">    }</span>
+
+    @Override
+    public VoiceSearchAiResult extractSearchFilters(
+            byte[] audioBytes,
+            String mimeType,
+            List&lt;Map&lt;String, Object&gt;&gt; activeSportsCatalog
+    ) {
+<span class="fc" id="L63">        ZoneId vnZone = ZoneId.of(&quot;Asia/Ho_Chi_Minh&quot;);</span>
+<span class="fc" id="L64">        LocalDate today = LocalDate.now(vnZone);</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">        String catalogJson = toJson(activeSportsCatalog != null ? activeSportsCatalog : List.of());</span>
+<span class="fc" id="L66">        String prompt = &quot;&quot;&quot;</span>
+                You are an AI assistant for a Vietnamese sports court booking app.
+                Transcribe the attached Vietnamese audio and extract court search filters.
+                Current date in Asia/Ho_Chi_Minh: %s (%s).
+                Resolve relative Vietnamese date expressions like &quot;hôm nay&quot;, &quot;tối nay&quot;, &quot;ngày mai&quot;, &quot;cuối tuần này&quot; into exact ISO date (YYYY-MM-DD) for targetDate.
+                Active sports catalog: %s
+                Return ONLY a valid JSON object matching this exact schema:
+                {
+                  &quot;transcript&quot;: &quot;string&quot;,
+                  &quot;district&quot;: &quot;string or null&quot;,
+                  &quot;sportId&quot;: 1,
+                  &quot;sportCode&quot;: &quot;string or null&quot;,
+                  &quot;targetDate&quot;: &quot;YYYY-MM-DD or null&quot;,
+                  &quot;startTime&quot;: &quot;HH:mm or null&quot;,
+                  &quot;maxPricePerHour&quot;: 200000,
+                  &quot;warnings&quot;: [&quot;string&quot;]
+                }
+<span class="fc" id="L83">                &quot;&quot;&quot;.formatted(today, today.getDayOfWeek(), catalogJson);</span>
+
+<span class="fc" id="L85">        List&lt;Map&lt;String, Object&gt;&gt; parts = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L86">        parts.add(textPart(prompt));</span>
+<span class="pc bpc" id="L87" title="2 of 4 branches missed.">        if (audioBytes != null &amp;&amp; audioBytes.length &gt; 0) {</span>
+<span class="pc bpc" id="L88" title="2 of 4 branches missed.">            String resolvedMime = (mimeType == null || mimeType.isBlank()) ? &quot;audio/webm&quot; : mimeType;</span>
+<span class="fc" id="L89">            parts.add(inlineDataPart(resolvedMime, audioBytes));</span>
+        }
+
+<span class="fc" id="L92">        String rawJson = generateJsonContent(&quot;voice-search&quot;, parts);</span>
+<span class="fc" id="L93">        return parseDto(rawJson, VoiceSearchAiResult.class);</span>
+    }
+
+    @Override
+    public ReviewSummaryAiResult summarizeReviews(String venueName, List&lt;Map&lt;String, Object&gt;&gt; reviews) {
+<span class="pc bpc" id="L98" title="1 of 2 branches missed.">        String reviewsJson = toJson(reviews != null ? reviews : List.of());</span>
+<span class="fc" id="L99">        String prompt = &quot;&quot;&quot;</span>
+                You are an AI assistant for a Vietnamese sports court booking app.
+                Summarize customer reviews in Vietnamese for venue &quot;%s&quot;.
+                Reviews JSON: %s
+                Return ONLY a valid JSON object matching this exact schema:
+                {
+                  &quot;summaryText&quot;: &quot;string in Vietnamese&quot;,
+                  &quot;pros&quot;: [&quot;string in Vietnamese&quot;],
+                  &quot;cons&quot;: [&quot;string in Vietnamese&quot;],
+                  &quot;sentiment&quot;: &quot;POSITIVE | NEUTRAL | NEGATIVE | MIXED&quot;,
+                  &quot;analyzedCount&quot;: 0
+                }
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">                &quot;&quot;&quot;.formatted(venueName != null ? venueName : &quot;&quot;, reviewsJson);</span>
+
+<span class="fc" id="L113">        String rawJson = generateJsonContent(&quot;review-summary&quot;, List.of(textPart(prompt)));</span>
+<span class="fc" id="L114">        return parseDto(rawJson, ReviewSummaryAiResult.class);</span>
+    }
+
+    @Override
+    public DamageAssessmentAiResult assessDamage(
+            String equipmentName,
+            byte[] checkInOverview,
+            String checkInOverviewMime,
+            byte[] checkOutOverview,
+            String checkOutOverviewMime,
+            byte[] checkInDetail,
+            String checkInDetailMime,
+            byte[] checkOutDetail,
+            String checkOutDetailMime
+    ) {
+<span class="fc" id="L129">        String prompt = &quot;&quot;&quot;</span>
+                You are an AI inspection assistant for sports equipment rentals.
+                Compare the check-in (before) photos and check-out (after) photos for equipment &quot;%s&quot;.
+                Respond in Vietnamese for findings descriptions and recommendation.
+                Return ONLY a valid JSON object matching this exact schema:
+                {
+                  &quot;conditionStatus&quot;: &quot;INTACT | MINOR_WEAR | DAMAGED | SEVERE_DAMAGE&quot;,
+                  &quot;damageScore&quot;: 0,
+                  &quot;confidence&quot;: 0.90,
+                  &quot;findings&quot;: [
+                    {
+                      &quot;area&quot;: &quot;string&quot;,
+                      &quot;severity&quot;: &quot;LOW | MEDIUM | HIGH&quot;,
+                      &quot;description&quot;: &quot;string in Vietnamese&quot;
+                    }
+                  ],
+                  &quot;recommendation&quot;: &quot;string in Vietnamese&quot;
+                }
+<span class="pc bpc" id="L147" title="1 of 2 branches missed.">                &quot;&quot;&quot;.formatted(equipmentName != null ? equipmentName : &quot;&quot;);</span>
+
+<span class="fc" id="L149">        List&lt;Map&lt;String, Object&gt;&gt; parts = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L150">        parts.add(textPart(prompt));</span>
+<span class="fc" id="L151">        appendImagePart(parts, &quot;Check-in overview photo:&quot;, checkInOverview, checkInOverviewMime);</span>
+<span class="fc" id="L152">        appendImagePart(parts, &quot;Check-out overview photo:&quot;, checkOutOverview, checkOutOverviewMime);</span>
+<span class="fc" id="L153">        appendImagePart(parts, &quot;Check-in detail photo:&quot;, checkInDetail, checkInDetailMime);</span>
+<span class="fc" id="L154">        appendImagePart(parts, &quot;Check-out detail photo:&quot;, checkOutDetail, checkOutDetailMime);</span>
+
+<span class="nc" id="L156">        String rawJson = generateJsonContent(&quot;damage-assessment&quot;, parts);</span>
+<span class="nc" id="L157">        return parseDto(rawJson, DamageAssessmentAiResult.class);</span>
+    }
+
+    private String generateJsonContent(String operation, List&lt;Map&lt;String, Object&gt;&gt; parts) {
+<span class="pc bpc" id="L161" title="1 of 2 branches missed.">        if (keyRotator.isEmpty()) {</span>
+            // Delegates to ApiKeyRotator to throw standardized HTTP 503 AiServiceException
+<span class="nc" id="L163">            keyRotator.nextKey();</span>
+        }
+
+<span class="fc" id="L166">        AiProperties.Gemini gemini = properties.getGemini();</span>
+<span class="fc" id="L167">        int maxRetries = Math.max(1, gemini.getMaxRetries());</span>
+<span class="fc" id="L168">        int maxAttempts = Math.min(maxRetries, keyRotator.size());</span>
+<span class="fc" id="L169">        String endpoint = buildEndpoint(gemini.getBaseUrl(), gemini.getModel());</span>
+<span class="fc" id="L170">        Map&lt;String, Object&gt; requestBody = buildRequestBody(parts);</span>
+
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">        for (int attempt = 1; attempt &lt;= maxAttempts; attempt++) {</span>
+<span class="fc" id="L173">            ApiKeyRotator.KeySlot slot = keyRotator.nextKey();</span>
+<span class="fc" id="L174">            long startNanos = System.nanoTime();</span>
+            try {
+<span class="fc" id="L176">                JsonNode response = restClient.post()</span>
+<span class="fc" id="L177">                        .uri(endpoint)</span>
+<span class="fc" id="L178">                        .contentType(MediaType.APPLICATION_JSON)</span>
+<span class="fc" id="L179">                        .header(API_KEY_HEADER, slot.apiKey())</span>
+<span class="fc" id="L180">                        .body(requestBody)</span>
+<span class="fc" id="L181">                        .retrieve()</span>
+<span class="fc" id="L182">                        .body(JsonNode.class);</span>
+
+<span class="fc" id="L184">                long latencyMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();</span>
+<span class="fc" id="L185">                log.info(&quot;Gemini AI call succeeded: operation={}, model={}, key={}, latencyMs={}&quot;,</span>
+<span class="fc" id="L186">                        operation, gemini.getModel(), slot.label(), latencyMs);</span>
+<span class="fc" id="L187">                return extractCandidateText(response);</span>
+<span class="fc" id="L188">            } catch (RestClientResponseException ex) {</span>
+<span class="fc" id="L189">                long latencyMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();</span>
+<span class="fc" id="L190">                HttpStatusCode status = ex.getStatusCode();</span>
+<span class="pc bpc" id="L191" title="3 of 4 branches missed.">                boolean retryable = status.value() == 429 || status.is5xxServerError();</span>
+<span class="fc" id="L192">                log.warn(&quot;Gemini AI call failed: operation={}, model={}, key={}, status={}, latencyMs={}, attempt={}/{}&quot;,</span>
+<span class="fc" id="L193">                        operation, gemini.getModel(), slot.label(), status.value(), latencyMs, attempt, maxAttempts);</span>
+
+<span class="pc bpc" id="L195" title="1 of 4 branches missed.">                if (retryable &amp;&amp; attempt &lt; maxAttempts) {</span>
+<span class="fc" id="L196">                    continue;</span>
+                }
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">                if (retryable) {</span>
+<span class="fc" id="L199">                    throw AiServiceException.serviceUnavailable(</span>
+                            &quot;AI_PROVIDER_UNAVAILABLE&quot;,
+                            &quot;AI provider is temporarily unavailable after exhausting &quot; + attempt + &quot; attempt(s).&quot;
+                    );
+                }
+<span class="nc" id="L204">                throw AiServiceException.unprocessableEntity(</span>
+                        &quot;AI_REQUEST_REJECTED&quot;,
+<span class="nc" id="L206">                        &quot;AI provider rejected the request with HTTP status &quot; + status.value() + &quot;.&quot;</span>
+                );
+<span class="nc" id="L208">            } catch (ResourceAccessException ex) {</span>
+<span class="nc" id="L209">                long latencyMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();</span>
+<span class="nc" id="L210">                log.warn(&quot;Gemini AI call network/timeout error: operation={}, model={}, key={}, latencyMs={}, attempt={}/{}&quot;,</span>
+<span class="nc" id="L211">                        operation, gemini.getModel(), slot.label(), latencyMs, attempt, maxAttempts);</span>
+<span class="nc bnc" id="L212" title="All 2 branches missed.">                if (attempt &lt; maxAttempts) {</span>
+<span class="nc" id="L213">                    continue;</span>
+                }
+<span class="nc" id="L215">                throw AiServiceException.serviceUnavailable(</span>
+                        &quot;AI_PROVIDER_UNAVAILABLE&quot;,
+                        &quot;AI provider could not be reached within the configured timeout.&quot;
+                );
+<span class="nc" id="L219">            } catch (RestClientException ex) {</span>
+<span class="nc" id="L220">                long latencyMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();</span>
+<span class="nc" id="L221">                log.warn(&quot;Gemini AI call client error: operation={}, model={}, key={}, latencyMs={}&quot;,</span>
+<span class="nc" id="L222">                        operation, gemini.getModel(), slot.label(), latencyMs);</span>
+<span class="nc" id="L223">                throw AiServiceException.serviceUnavailable(</span>
+                        &quot;AI_PROVIDER_UNAVAILABLE&quot;,
+                        &quot;AI provider request failed unexpectedly.&quot;
+                );
+            }
+        }
+
+<span class="nc" id="L230">        throw AiServiceException.serviceUnavailable(</span>
+                &quot;AI_PROVIDER_UNAVAILABLE&quot;,
+                &quot;AI provider is temporarily unavailable.&quot;
+        );
+    }
+
+    private String extractCandidateText(JsonNode response) {
+<span class="pc bpc" id="L237" title="1 of 2 branches missed.">        if (response == null) {</span>
+<span class="nc" id="L238">            throw AiServiceException.unprocessableEntity(&quot;AI_EMPTY_RESPONSE&quot;, &quot;AI provider returned an empty response.&quot;);</span>
+        }
+<span class="fc" id="L240">        JsonNode textNode = response.path(&quot;candidates&quot;).path(0).path(&quot;content&quot;).path(&quot;parts&quot;).path(0).path(&quot;text&quot;);</span>
+<span class="pc bpc" id="L241" title="2 of 4 branches missed.">        if (textNode.isMissingNode() || textNode.isNull()) {</span>
+<span class="nc" id="L242">            throw AiServiceException.unprocessableEntity(&quot;AI_EMPTY_RESPONSE&quot;, &quot;AI provider response did not contain output text.&quot;);</span>
+        }
+<span class="fc" id="L244">        String text = textNode.asString();</span>
+<span class="pc bpc" id="L245" title="2 of 4 branches missed.">        if (text == null || text.isBlank()) {</span>
+<span class="nc" id="L246">            throw AiServiceException.unprocessableEntity(&quot;AI_EMPTY_RESPONSE&quot;, &quot;AI provider response text was blank.&quot;);</span>
+        }
+<span class="fc" id="L248">        return text.trim();</span>
+    }
+
+    private &lt;T&gt; T parseDto(String rawJson, Class&lt;T&gt; targetType) {
+        try {
+<span class="fc" id="L253">            return objectMapper.readValue(rawJson, targetType);</span>
+<span class="nc" id="L254">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L255">            throw AiServiceException.unprocessableEntity(</span>
+                    &quot;AI_INVALID_RESPONSE&quot;,
+<span class="nc" id="L257">                    &quot;AI provider returned malformed JSON for &quot; + targetType.getSimpleName() + &quot;.&quot;</span>
+            );
+        }
+    }
+
+    private String toJson(Object value) {
+        try {
+<span class="fc" id="L264">            return objectMapper.writeValueAsString(value);</span>
+<span class="nc" id="L265">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L266">            throw AiServiceException.unprocessableEntity(&quot;AI_SERIALIZATION_ERROR&quot;, &quot;Failed to serialize AI prompt payload.&quot;);</span>
+        }
+    }
+
+    private static Map&lt;String, Object&gt; buildRequestBody(List&lt;Map&lt;String, Object&gt;&gt; parts) {
+<span class="fc" id="L271">        Map&lt;String, Object&gt; content = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L272">        content.put(&quot;parts&quot;, parts);</span>
+
+<span class="fc" id="L274">        Map&lt;String, Object&gt; generationConfig = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L275">        generationConfig.put(&quot;responseMimeType&quot;, &quot;application/json&quot;);</span>
+
+<span class="fc" id="L277">        Map&lt;String, Object&gt; body = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L278">        body.put(&quot;contents&quot;, List.of(content));</span>
+<span class="fc" id="L279">        body.put(&quot;generationConfig&quot;, generationConfig);</span>
+<span class="fc" id="L280">        return body;</span>
+    }
+
+    private static void appendImagePart(List&lt;Map&lt;String, Object&gt;&gt; parts, String label, byte[] imageBytes, String mimeType) {
+<span class="pc bpc" id="L284" title="2 of 4 branches missed.">        if (imageBytes == null || imageBytes.length == 0) {</span>
+<span class="nc" id="L285">            return;</span>
+        }
+<span class="pc bpc" id="L287" title="2 of 4 branches missed.">        String resolvedMime = (mimeType == null || mimeType.isBlank()) ? &quot;image/jpeg&quot; : mimeType;</span>
+<span class="fc" id="L288">        parts.add(textPart(label));</span>
+<span class="fc" id="L289">        parts.add(inlineDataPart(resolvedMime, imageBytes));</span>
+<span class="fc" id="L290">    }</span>
+
+    private static Map&lt;String, Object&gt; textPart(String text) {
+<span class="fc" id="L293">        return Map.of(&quot;text&quot;, text);</span>
+    }
+
+    private static Map&lt;String, Object&gt; inlineDataPart(String mimeType, byte[] data) {
+<span class="fc" id="L297">        Map&lt;String, Object&gt; inlineData = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L298">        inlineData.put(&quot;mimeType&quot;, mimeType);</span>
+<span class="fc" id="L299">        inlineData.put(&quot;data&quot;, Base64.getEncoder().encodeToString(data));</span>
+<span class="fc" id="L300">        return Map.of(&quot;inlineData&quot;, inlineData);</span>
+    }
+
+    private static String buildEndpoint(String baseUrl, String model) {
+<span class="pc bpc" id="L304" title="2 of 4 branches missed.">        String normalizedBase = (baseUrl == null || baseUrl.isBlank())</span>
+<span class="nc" id="L305">                ? &quot;https://generativelanguage.googleapis.com/v1beta&quot;</span>
+<span class="fc" id="L306">                : baseUrl.trim();</span>
+<span class="pc bpc" id="L307" title="1 of 2 branches missed.">        while (normalizedBase.endsWith(&quot;/&quot;)) {</span>
+<span class="nc" id="L308">            normalizedBase = normalizedBase.substring(0, normalizedBase.length() - 1);</span>
+        }
+<span class="pc bpc" id="L310" title="2 of 4 branches missed.">        String normalizedModel = (model == null || model.isBlank()) ? &quot;gemini-3.5-flash-lite&quot; : model.trim();</span>
+<span class="fc" id="L311">        return normalizedBase + &quot;/models/&quot; + normalizedModel + &quot;:generateContent&quot;;</span>
+    }
+
+    private static RestClient createRestClient(int timeoutSeconds) {
+<span class="fc" id="L315">        int safeTimeout = Math.max(1, timeoutSeconds);</span>
+<span class="fc" id="L316">        Duration timeout = Duration.ofSeconds(safeTimeout);</span>
+<span class="fc" id="L317">        HttpClient httpClient = HttpClient.newBuilder()</span>
+<span class="fc" id="L318">                .connectTimeout(timeout)</span>
+<span class="fc" id="L319">                .build();</span>
+<span class="fc" id="L320">        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);</span>
+<span class="fc" id="L321">        requestFactory.setReadTimeout(timeout);</span>
+<span class="fc" id="L322">        return RestClient.builder().requestFactory(requestFactory).build();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

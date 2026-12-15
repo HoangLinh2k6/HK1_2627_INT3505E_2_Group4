@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StubAiProviderClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.client</a> &gt; <span class="el_source">StubAiProviderClient.java</span></div><h1>StubAiProviderClient.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.client;
+
+import group4.backend.soa.ai.dto.DamageAssessmentAiResult;
+import group4.backend.soa.ai.dto.ReviewSummaryAiResult;
+import group4.backend.soa.ai.dto.VoiceSearchAiResult;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
+
+<span class="fc" id="L12">public class StubAiProviderClient implements AiProviderClient {</span>
+
+    @Override
+    public VoiceSearchAiResult extractSearchFilters(
+            byte[] audioBytes,
+            String mimeType,
+            List&lt;Map&lt;String, Object&gt;&gt; activeSportsCatalog
+    ) {
+<span class="fc" id="L20">        Long sportId = 1L;</span>
+<span class="fc" id="L21">        String sportCode = &quot;BADMINTON&quot;;</span>
+<span class="pc bpc" id="L22" title="2 of 4 branches missed.">        if (activeSportsCatalog != null &amp;&amp; !activeSportsCatalog.isEmpty()) {</span>
+<span class="fc" id="L23">            Map&lt;String, Object&gt; first = activeSportsCatalog.getFirst();</span>
+<span class="fc" id="L24">            Object idValue = first.get(&quot;id&quot;);</span>
+<span class="pc bpc" id="L25" title="1 of 2 branches missed.">            if (idValue instanceof Number num) {</span>
+<span class="fc" id="L26">                sportId = num.longValue();</span>
+            }
+<span class="fc" id="L28">            Object codeValue = first.get(&quot;code&quot;);</span>
+<span class="pc bpc" id="L29" title="2 of 4 branches missed.">            if (codeValue instanceof String code &amp;&amp; !code.isBlank()) {</span>
+<span class="fc" id="L30">                sportCode = code;</span>
+            }
+        }
+<span class="fc" id="L33">        return new VoiceSearchAiResult(</span>
+                &quot;Tìm sân cầu lông ở quận Cầu Giấy tối nay lúc 19 giờ giá dưới 200 nghìn&quot;,
+                &quot;Cầu Giấy&quot;,
+                sportId,
+                sportCode,
+<span class="fc" id="L38">                LocalDate.now(),</span>
+<span class="fc" id="L39">                LocalTime.of(19, 0),</span>
+<span class="fc" id="L40">                200_000L,</span>
+<span class="fc" id="L41">                List.of()</span>
+        );
+    }
+
+    @Override
+    public ReviewSummaryAiResult summarizeReviews(String venueName, List&lt;Map&lt;String, Object&gt;&gt; reviews) {
+<span class="pc bpc" id="L47" title="2 of 4 branches missed.">        String safeName = (venueName == null || venueName.isBlank()) ? &quot;Cơ sở thể thao&quot; : venueName.trim();</span>
+<span class="pc bpc" id="L48" title="1 of 2 branches missed.">        int count = reviews != null ? reviews.size() : 0;</span>
+<span class="fc" id="L49">        return new ReviewSummaryAiResult(</span>
+                safeName + &quot; được người chơi đánh giá tích cực về mặt sân sạch đẹp, ánh sáng tốt và nhân viên hỗ trợ nhiệt tình.&quot;,
+<span class="fc" id="L51">                List.of(</span>
+                        &quot;Mặt sân bằng phẳng, vệ sinh sạch sẽ&quot;,
+                        &quot;Hệ thống đèn chiếu sáng đạt chuẩn thi đấu&quot;,
+                        &quot;Nhân viên nhiệt tình, bãi đỗ xe rộng rãi&quot;
+                ),
+<span class="fc" id="L56">                List.of(</span>
+                        &quot;Giờ cao điểm buổi tối thường nhanh hết sân&quot;,
+                        &quot;Khu vực thay đồ đôi lúc hơi đông vào cuối tuần&quot;
+                ),
+                &quot;POSITIVE&quot;,
+                count
+        );
+    }
+
+    @Override
+    public DamageAssessmentAiResult assessDamage(
+            String equipmentName,
+            byte[] checkInOverview,
+            String checkInOverviewMime,
+            byte[] checkOutOverview,
+            String checkOutOverviewMime,
+            byte[] checkInDetail,
+            String checkInDetailMime,
+            byte[] checkOutDetail,
+            String checkOutDetailMime
+    ) {
+<span class="pc bpc" id="L77" title="2 of 4 branches missed.">        String safeEquipment = (equipmentName == null || equipmentName.isBlank()) ? &quot;Dụng cụ thể thao&quot; : equipmentName.trim();</span>
+<span class="fc" id="L78">        return new DamageAssessmentAiResult(</span>
+                &quot;INTACT&quot;,
+                8,
+                new BigDecimal(&quot;0.92&quot;),
+<span class="fc" id="L82">                List.of(new DamageAssessmentAiResult.FindingItem(</span>
+                        &quot;Tổng thể thân thiết bị&quot;,
+                        &quot;LOW&quot;,
+                        safeEquipment + &quot; không xuất hiện vết nứt, biến dạng hay hư hại mới so với ảnh bàn giao ban đầu.&quot;
+                )),
+                &quot;Thiết bị ở tình trạng nguyên vẹn, đủ điều kiện xác nhận trả đồ và hoàn cọc.&quot;
+        );
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

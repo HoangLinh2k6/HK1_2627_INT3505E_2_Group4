@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OwnerUpgradeService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">OwnerUpgradeService.java</span></div><h1>OwnerUpgradeService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.dto.OwnerUpgradeResponse;
+import group4.backend.soa.entity.OwnerUpgradeRequest;
+import group4.backend.soa.entity.User;
+import group4.backend.soa.enums.OwnerRequestStatus;
+import group4.backend.soa.enums.Role;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.OwnerUpgradeRequestRepository;
+import group4.backend.soa.repository.UserRepository;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class OwnerUpgradeService {
+<span class="fc" id="L22">    private static final ZoneId VN_ZONE = ZoneId.of(&quot;Asia/Ho_Chi_Minh&quot;);</span>
+
+    private final OwnerUpgradeRequestRepository requests;
+    private final UserRepository users;
+    private final Clock clock;
+
+    @Transactional
+    public OwnerUpgradeResponse submit(Long userId, String businessName, String phone, String note) {
+<span class="nc" id="L30">        return submit(userId, businessName, phone, note, null, null, null, null, null, null);</span>
+    }
+
+    @Transactional
+    public OwnerUpgradeResponse submit(
+            Long userId,
+            String businessName,
+            String phone,
+            String note,
+            String idCardNumber,
+            String businessLicenseNumber,
+            String sportsLicenseNumber,
+            String bankName,
+            String bankAccountNumber,
+            String bankAccountHolder) {
+<span class="fc" id="L45">        User user = users.findById(userId)</span>
+<span class="pc" id="L46">                .orElseThrow(() -&gt; ApiException.notFound(&quot;USER_NOT_FOUND&quot;, &quot;User not found.&quot;));</span>
+<span class="pc bpc" id="L47" title="1 of 2 branches missed.">        if (user.getRole() != Role.CUSTOMER) {</span>
+<span class="nc" id="L48">            throw ApiException.conflict(&quot;ALREADY_PRIVILEGED_ROLE&quot;,</span>
+                    &quot;Only CUSTOMER accounts can submit an owner upgrade request.&quot;);
+        }
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        if (requests.existsByUserIdAndStatus(userId, OwnerRequestStatus.PENDING)) {</span>
+<span class="fc" id="L52">            throw ApiException.conflict(&quot;OWNER_REQUEST_ALREADY_PENDING&quot;,</span>
+                    &quot;You already have a pending owner upgrade request waiting for admin approval.&quot;);
+        }
+<span class="fc" id="L55">        OwnerUpgradeRequest req = new OwnerUpgradeRequest();</span>
+<span class="fc" id="L56">        req.setUser(user);</span>
+<span class="fc" id="L57">        req.setBusinessName(businessName.strip());</span>
+<span class="fc" id="L58">        req.setPhone(phone.strip());</span>
+<span class="fc" id="L59">        req.setNote(cleanOptional(note));</span>
+<span class="fc" id="L60">        req.setIdCardNumber(cleanOptional(idCardNumber));</span>
+<span class="fc" id="L61">        req.setBusinessLicenseNumber(cleanOptional(businessLicenseNumber));</span>
+<span class="fc" id="L62">        req.setSportsLicenseNumber(cleanOptional(sportsLicenseNumber));</span>
+<span class="fc" id="L63">        req.setBankName(cleanOptional(bankName));</span>
+<span class="fc" id="L64">        req.setBankAccountNumber(cleanOptional(bankAccountNumber));</span>
+<span class="fc" id="L65">        req.setBankAccountHolder(cleanOptional(bankAccountHolder));</span>
+<span class="fc" id="L66">        req.setStatus(OwnerRequestStatus.PENDING);</span>
+<span class="fc" id="L67">        req.setCreatedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));</span>
+<span class="fc" id="L68">        return OwnerUpgradeResponse.forApplicant(requests.save(req));</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;OwnerUpgradeResponse&gt; listMine(Long userId) {
+<span class="nc" id="L73">        return requests.findByUserIdOrderByCreatedAtDesc(userId).stream()</span>
+<span class="nc" id="L74">                .map(OwnerUpgradeResponse::forApplicant)</span>
+<span class="nc" id="L75">                .toList();</span>
+    }
+
+    @Transactional(readOnly = true)
+    public List&lt;OwnerUpgradeResponse&gt; listForAdmin(OwnerRequestStatus status) {
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        List&lt;OwnerUpgradeRequest&gt; found = status == null</span>
+<span class="fc" id="L81">                ? requests.findAllByOrderByCreatedAtDesc()</span>
+<span class="fc" id="L82">                : requests.findByStatusOrderByCreatedAtDesc(status);</span>
+<span class="fc" id="L83">        return found.stream().map(OwnerUpgradeResponse::forAdmin).toList();</span>
+    }
+
+    @Transactional
+    public OwnerUpgradeResponse approve(Long requestId, Long adminId, String reviewNote) {
+<span class="fc" id="L88">        OwnerUpgradeRequest req = requests.findWithUserById(requestId)</span>
+<span class="pc" id="L89">                .orElseThrow(() -&gt; ApiException.notFound(&quot;OWNER_REQUEST_NOT_FOUND&quot;, &quot;Owner upgrade request not found.&quot;));</span>
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">        if (req.getStatus() != OwnerRequestStatus.PENDING) {</span>
+<span class="nc" id="L91">            throw ApiException.conflict(&quot;OWNER_REQUEST_NOT_PENDING&quot;,</span>
+                    &quot;Only PENDING owner upgrade requests can be approved.&quot;);
+        }
+<span class="fc" id="L94">        User user = req.getUser();</span>
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">        if (user.getRole() == Role.CUSTOMER) {</span>
+<span class="fc" id="L96">            user.setRole(Role.OWNER);</span>
+<span class="fc" id="L97">            users.save(user);</span>
+        }
+<span class="fc" id="L99">        req.setStatus(OwnerRequestStatus.APPROVED);</span>
+<span class="fc" id="L100">        req.setReviewedBy(adminId);</span>
+<span class="fc" id="L101">        req.setReviewNote(cleanOptional(reviewNote));</span>
+<span class="fc" id="L102">        req.setReviewedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));</span>
+<span class="fc" id="L103">        return OwnerUpgradeResponse.forAdmin(requests.save(req));</span>
+    }
+
+    @Transactional
+    public OwnerUpgradeResponse reject(Long requestId, Long adminId, String reviewNote) {
+<span class="fc" id="L108">        OwnerUpgradeRequest req = requests.findWithUserById(requestId)</span>
+<span class="pc" id="L109">                .orElseThrow(() -&gt; ApiException.notFound(&quot;OWNER_REQUEST_NOT_FOUND&quot;, &quot;Owner upgrade request not found.&quot;));</span>
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">        if (req.getStatus() != OwnerRequestStatus.PENDING) {</span>
+<span class="nc" id="L111">            throw ApiException.conflict(&quot;OWNER_REQUEST_NOT_PENDING&quot;,</span>
+                    &quot;Only PENDING owner upgrade requests can be rejected.&quot;);
+        }
+<span class="fc" id="L114">        req.setStatus(OwnerRequestStatus.REJECTED);</span>
+<span class="fc" id="L115">        req.setReviewedBy(adminId);</span>
+<span class="fc" id="L116">        req.setReviewNote(cleanOptional(reviewNote));</span>
+<span class="fc" id="L117">        req.setReviewedAt(LocalDateTime.now(clock.withZone(VN_ZONE)));</span>
+<span class="fc" id="L118">        return OwnerUpgradeResponse.forAdmin(requests.save(req));</span>
+    }
+
+    private static String cleanOptional(String value) {
+<span class="pc bpc" id="L122" title="1 of 4 branches missed.">        return value == null || value.isBlank() ? null : value.strip();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ApiException.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.error</a> &gt; <span class="el_source">ApiException.java</span></div><h1>ApiException.java</h1><pre class="source lang-java linenums">package group4.backend.soa.error;
+
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.server.ResponseStatusException;
+
+public class ApiException extends ResponseStatusException {
+    private final String code;
+    private final List&lt;ApiErrorResponse.FieldError&gt; fieldErrors;
+
+    public ApiException(HttpStatusCode status, String code, String detail) {
+<span class="fc" id="L13">        this(status, code, detail, null, null);</span>
+<span class="fc" id="L14">    }</span>
+
+    public ApiException(HttpStatusCode status, String code, String detail, Throwable cause) {
+<span class="nc" id="L17">        this(status, code, detail, null, cause);</span>
+<span class="nc" id="L18">    }</span>
+
+    public ApiException(HttpStatusCode status, String code, String detail,
+                        List&lt;ApiErrorResponse.FieldError&gt; fieldErrors) {
+<span class="fc" id="L22">        this(status, code, detail, fieldErrors, null);</span>
+<span class="fc" id="L23">    }</span>
+
+    public ApiException(HttpStatusCode status, String code, String detail,
+                        List&lt;ApiErrorResponse.FieldError&gt; fieldErrors, Throwable cause) {
+<span class="fc" id="L27">        super(status, detail, cause);</span>
+<span class="fc" id="L28">        this.code = code;</span>
+<span class="pc bpc" id="L29" title="1 of 4 branches missed.">        this.fieldErrors = fieldErrors == null || fieldErrors.isEmpty() ? null : List.copyOf(fieldErrors);</span>
+<span class="fc" id="L30">    }</span>
+
+    public String getCode() {
+<span class="fc" id="L33">        return code;</span>
+    }
+
+    public List&lt;ApiErrorResponse.FieldError&gt; getFieldErrors() {
+<span class="fc" id="L37">        return fieldErrors;</span>
+    }
+
+    public static ApiException badRequest(String code, String detail) {
+<span class="nc" id="L41">        return new ApiException(HttpStatus.BAD_REQUEST, code, detail);</span>
+    }
+
+    public static ApiException badRequest(String code, String detail, List&lt;ApiErrorResponse.FieldError&gt; errors) {
+<span class="fc" id="L45">        return new ApiException(HttpStatus.BAD_REQUEST, code, detail, errors);</span>
+    }
+
+    public static ApiException badRequest(String code, String detail, ApiErrorResponse.FieldError error) {
+<span class="fc" id="L49">        return new ApiException(HttpStatus.BAD_REQUEST, code, detail, List.of(error));</span>
+    }
+
+    public static ApiException unauthorized(String code, String detail) {
+<span class="fc" id="L53">        return new ApiException(HttpStatus.UNAUTHORIZED, code, detail);</span>
+    }
+
+    public static ApiException forbidden(String code, String detail) {
+<span class="fc" id="L57">        return new ApiException(HttpStatus.FORBIDDEN, code, detail);</span>
+    }
+
+    public static ApiException notFound(String code, String detail) {
+<span class="fc" id="L61">        return new ApiException(HttpStatus.NOT_FOUND, code, detail);</span>
+    }
+
+    public static ApiException conflict(String code, String detail) {
+<span class="fc" id="L65">        return new ApiException(HttpStatus.CONFLICT, code, detail);</span>
+    }
+
+    public static ApiException unsupportedMediaType(String code, String detail) {
+<span class="fc" id="L69">        return new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, code, detail);</span>
+    }
+
+    public static ApiException badGateway(String code, String detail) {
+<span class="fc" id="L73">        return new ApiException(HttpStatus.BAD_GATEWAY, code, detail);</span>
+    }
+
+    public static ApiException serviceUnavailable(String code, String detail) {
+<span class="nc" id="L77">        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, detail);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

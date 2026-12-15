@@ -32,7 +32,11 @@
 - **Đặc tả OpenAPI 3.1:** `http://localhost:8080/api/v1/openapi.yaml`
 - **Health Check:** `GET /api/v1/health` → `200 OK` (`{"status":"UP","aiProvider":"stub"}`)
 - **Múi giờ & Thời gian:** Thời gian nghiệp vụ hiểu theo **`Asia/Ho_Chi_Minh` (`+07:00`)**; chuỗi ISO-8601 có offset (vd: `2030-01-02T18:00:00+07:00`). Timestamp trong response `availability`/`quote` dùng chuẩn UTC (`Z`).
-- **Đơn vị tiền tệ:** **`VND`** (số nguyên, không có phần thập phân; từ 17:00–22:00 tự động cộng phụ phí cao điểm `100.000 VND/giờ`).
+- **Đơn vị tiền tệ:** **`VND`** (số nguyên, không có phần thập phân; từ 17:00–22:00 tự động cộng phụ phí cao điểm `100.000 VND/giờ`; sân có cấu hình `weekendPricePerHour` tự động áp dụng đơn giá cuối tuần cho Thứ 7/Chủ nhật trong `GET /courts/{id}/quote` cả bản `v1` và `v2`, fallback về `basePricePerHour` nếu để trống).
+- **Năng lực mở rộng trên API `v1` (`openapi.yaml`):**
+  - **KYC Chủ sân & Masking (`POST /owner-requests`, `GET /owner-requests/me`):** Hỗ trợ gửi kèm thông tin xác minh (`idCardNumber`, `businessLicenseNumber`, `sportsLicenseNumber`, `bankName`, `bankAccountNumber`, `bankAccountHolder`). Response cho người gửi (`CUSTOMER`) tự động che PII (`idCardNumberMasked`, `bankAccountNumberMasked`); chỉ `ADMIN` xem đầy đủ khi xét duyệt.
+  - **Metadata cơ sở & mặt sân (`POST/PUT /venues`, `POST/PUT /courts`):** Hỗ trợ tọa độ (`latitude`, `longitude`), tỷ lệ cọc (`depositPercent`), chính sách hủy (`cancellationPolicy`), loại mặt sân (`surfaceType`) và giá cuối tuần (`weekendPricePerHour`).
+  - **Đánh giá hư hại dụng cụ thuê chế độ AI Hybrid (`POST /equipment-rentals/{rentalId}/damage-assessment`):** Khi bật `APP_AI_PROVIDER=hybrid`, `Backend` gọi microservice `CvService` cục bộ (`U2-Net u2netp` + `Siamese ONNX`, `modelName: "cv-u2net-siamese-v1"`) trước; nếu `confidence < 0.75` hoặc `CvService` tạm gián đoạn sẽ tự động fallback sang `Gemini`/`Stub`.
 - **Rate Limiting:** Mọi request áp dụng giới hạn Token Bucket (`5 req/phút` cho `/auth/login`, `/auth/register`; `10 req/phút` cho AI; `120 req/phút` mặc định). Theo dõi qua header `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` và `Retry-After` khi gặp `429`.
 
 ### Định dạng lỗi thống nhất (RFC 9457 — `application/problem+json`)
@@ -220,6 +224,7 @@ Response mẫu (`200 OK`):
 | Hạng mục | Hiện trạng (`v1.0`) | Lộ trình nâng cấp (`v1.1` / `v2`) |
 |---|---|---|
 | **Cổng thanh toán thực tế** | `PaymentService` ghi nhận giao dịch trong DB và xác nhận qua `POST /payments/{id}/confirm` (mô phỏng). | Tích hợp **VNPay / MoMo Sandbox**, bổ sung Webhook IPN xác thực chữ ký **HMAC-SHA512** và luồng hoàn tiền tự động (`REFUNDED`). |
+| **Đồng bộ UI Frontend cho KYC & Metadata mới** | Backend đã mở đầy đủ API + `openapi.yaml` cho KYC chủ sân (`V006`), tọa độ, chính sách cọc/hủy, mặt sân và giá cuối tuần (tương thích ngược 100%). | Cập nhật form trên Frontend (`Account.jsx`, `Owner.jsx`, `SportsAdmin.jsx`) để người dùng nhập/hiển thị trực tiếp các trường KYC và metadata mới. |
 | **Rate Limiting phân tán** | `RateLimitFilter` dùng Token Bucket in-memory (`ConcurrentHashMap`), phù hợp mô hình single-instance. | Chuyển sang **Redis-backed Rate Limiter** (Bucket4j/Redis) để chia sẻ hạn mức đồng bộ khi scale ngang nhiều replica. |
 | **Thông báo thời gian thực** | Client chủ động gọi API kiểm tra trạng thái booking/payment. | Bổ sung **WebSocket / Server-Sent Events (SSE)** và Email/Push Notification khi lịch đặt được xác nhận, sắp hết hạn giữ chỗ hoặc hủy. |
-| **Quản lý Schema Production** | Đang dùng `ddl-auto=update` kết hợp script SQL tay (`V001..V005`). | Tự động hóa bằng **Flyway** và khóa `spring.jpa.hibernate.ddl-auto=validate` trên production. |
+| **Quản lý Schema Production** | Đang dùng `ddl-auto=update` kết hợp script SQL tay (`V001..V006`). | Tự động hóa bằng **Flyway** và khóa `spring.jpa.hibernate.ddl-auto=validate` trên production. |

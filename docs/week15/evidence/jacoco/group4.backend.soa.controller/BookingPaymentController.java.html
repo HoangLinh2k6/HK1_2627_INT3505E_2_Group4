@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BookingPaymentController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">BookingPaymentController.java</span></div><h1>BookingPaymentController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Payment;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.enums.PaymentMethod;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.service.BookingService;
+import group4.backend.soa.service.PaymentService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(&quot;/bookings/{bookingId}/payments&quot;)
+@RequiredArgsConstructor
+public class BookingPaymentController {
+
+    private final PaymentService paymentService;
+    private final BookingService bookingService;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;Payment&gt;&gt; getPaymentsByBookingId(@PathVariable Long bookingId) {
+<span class="nc" id="L34">        access.requireBookingAccess(bookingService.getBookingById(bookingId));</span>
+<span class="nc" id="L35">        List&lt;Payment&gt; payments = paymentService.getPaymentsByBookingId(bookingId);</span>
+<span class="nc" id="L36">        return ResponseEntity.ok(payments);</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;Payment&gt; createPayment(
+            @PathVariable Long bookingId,
+            @RequestHeader(name = &quot;Idempotency-Key&quot;, required = false) String requestKey,
+            @Valid @RequestBody PaymentRequest input) {
+<span class="fc" id="L44">        var booking = bookingService.getBookingById(bookingId);</span>
+<span class="fc" id="L45">        access.requireCustomerBooking(booking);</span>
+<span class="pc bpc" id="L46" title="3 of 4 branches missed.">        if (booking.getStatus() != BookingStatus.CONFIRMED &amp;&amp; booking.getStatus() != BookingStatus.COMPLETED) {</span>
+<span class="nc" id="L47">            throw ApiException.conflict(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+                    &quot;Booking #&quot; + bookingId + &quot; cannot be paid because its current status is &quot;
+<span class="nc" id="L49">                            + booking.getStatus() + &quot; (only CONFIRMED or COMPLETED bookings can be paid).&quot;);</span>
+        }
+        PaymentMethod method;
+        try {
+<span class="nc" id="L53">            method = PaymentMethod.valueOf(input.method().strip().toUpperCase(Locale.ROOT));</span>
+<span class="fc" id="L54">        } catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L55">            String allowed = Arrays.stream(PaymentMethod.values()).map(Enum::name).collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L56">            String message = &quot;Invalid payment method '&quot; + input.method() + &quot;'. Allowed values: &quot; + allowed + &quot;.&quot;;</span>
+<span class="fc" id="L57">            throw ApiException.badRequest(&quot;INVALID_PAYMENT_METHOD&quot;, message,</span>
+<span class="fc" id="L58">                    FieldError.of(&quot;method&quot;, &quot;INVALID_ENUM&quot;, message, input.method()));</span>
+<span class="nc" id="L59">        }</span>
+<span class="nc bnc" id="L60" title="All 4 branches missed.">        if (requestKey != null &amp;&amp; !requestKey.matches(&quot;[A-Za-z0-9._:-]{1,64}&quot;)) {</span>
+<span class="nc" id="L61">            String message = &quot;Idempotency-Key must be 1 to 64 characters matching [A-Za-z0-9._:-].&quot;;</span>
+<span class="nc" id="L62">            throw ApiException.badRequest(&quot;INVALID_IDEMPOTENCY_KEY&quot;, message,</span>
+<span class="nc" id="L63">                    FieldError.of(&quot;Idempotency-Key&quot;, &quot;INVALID_IDEMPOTENCY_KEY&quot;, message, requestKey));</span>
+        }
+<span class="nc" id="L65">        Payment createdPayment = paymentService.initiatePayment(bookingId, method, requestKey);</span>
+<span class="nc" id="L66">        return ResponseEntity.status(HttpStatus.CREATED).body(createdPayment);</span>
+    }
+
+<span class="fc" id="L69">    public record PaymentRequest(</span>
+            @NotBlank(message = &quot;Payment method is required (CASH, BANK_TRANSFER, MOMO, or VNPAY).&quot;)
+            @Size(max = 32, message = &quot;Payment method must not exceed 32 characters.&quot;)
+            String method) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

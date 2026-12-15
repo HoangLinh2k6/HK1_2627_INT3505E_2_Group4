@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BookingAddonController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">BookingAddonController.java</span></div><h1>BookingAddonController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.service.AddonService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import static group4.backend.soa.dto.AddonModels.*;
+
+@RestController
+@RequestMapping(&quot;/bookings/{bookingId}&quot;)
+@RequiredArgsConstructor
+public class BookingAddonController {
+    private final AddonService addons;
+
+    @GetMapping(&quot;/services&quot;)
+    BookingServices services(@PathVariable Long bookingId) {
+<span class="nc" id="L19">        return addons.bookingServices(bookingId);</span>
+    }
+
+    @PostMapping(&quot;/services&quot;)
+    @ResponseStatus(HttpStatus.CREATED)
+    OrderView reserve(@PathVariable Long bookingId, @RequestHeader(&quot;Idempotency-Key&quot;) String key,
+                      @Valid @RequestBody OrderRequest input) {
+<span class="nc" id="L26">        return addons.reserve(bookingId, key, input);</span>
+    }
+
+    @DeleteMapping(&quot;/services/{orderId}&quot;)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancel(@PathVariable Long bookingId, @PathVariable Long orderId) {
+<span class="nc" id="L32">        addons.cancelOrder(bookingId, orderId);</span>
+<span class="nc" id="L33">    }</span>
+
+    @PostMapping(&quot;/services/{orderId}/deliver&quot;)
+    OrderView deliver(@PathVariable Long bookingId, @PathVariable Long orderId, @Valid @RequestBody DeliverRequest input) {
+<span class="nc" id="L37">        return addons.deliver(bookingId, orderId, input);</span>
+    }
+
+    @PostMapping(&quot;/check-in&quot;)
+    BookingServices checkIn(@PathVariable Long bookingId) {
+<span class="nc" id="L42">        return addons.checkIn(bookingId);</span>
+    }
+
+    @PostMapping(&quot;/check-out&quot;)
+    BookingServices checkOut(@PathVariable Long bookingId) {
+<span class="nc" id="L47">        return addons.checkOut(bookingId);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

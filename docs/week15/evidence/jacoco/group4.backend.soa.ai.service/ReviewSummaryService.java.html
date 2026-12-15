@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReviewSummaryService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.service</a> &gt; <span class="el_source">ReviewSummaryService.java</span></div><h1>ReviewSummaryService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.service;
+
+import group4.backend.soa.ai.client.AiProviderClient;
+import group4.backend.soa.ai.dto.ReviewSummaryAiResult;
+import group4.backend.soa.ai.dto.ReviewSummaryResponse;
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Review;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.entity.VenueReviewSummary;
+import group4.backend.soa.enums.VenueStatus;
+import group4.backend.soa.error.AiServiceException;
+import group4.backend.soa.repository.ReviewRepository;
+import group4.backend.soa.repository.VenueRepository;
+import group4.backend.soa.repository.VenueReviewSummaryRepository;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+@RequiredArgsConstructor
+public class ReviewSummaryService {
+    public static final int MIN_REQUIRED_REVIEWS = 3;
+<span class="fc" id="L34">    private static final Logger log = LoggerFactory.getLogger(ReviewSummaryService.class);</span>
+<span class="fc" id="L35">    private static final TypeReference&lt;List&lt;String&gt;&gt; STRING_LIST_TYPE = new TypeReference&lt;&gt;() {};</span>
+
+    private final VenueRepository venueRepository;
+    private final ReviewRepository reviewRepository;
+    private final VenueReviewSummaryRepository summaryRepository;
+    private final AiProviderClient aiProviderClient;
+    private final AccessRules accessRules;
+    private final ObjectMapper objectMapper;
+
+    @Transactional
+    public ReviewSummaryResponse getVenueReviewSummary(Long venueId) {
+<span class="fc" id="L46">        Venue venue = venueRepository.findById(venueId)</span>
+<span class="fc" id="L47">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, venueId));</span>
+<span class="pc bpc" id="L48" title="4 of 6 branches missed.">        if (venue.getStatus() != null &amp;&amp; venue.getStatus() != VenueStatus.ACTIVE &amp;&amp; !accessRules.owns(venue)) {</span>
+<span class="nc" id="L49">            throw AccessRules.notFound(&quot;Venue&quot;, venueId);</span>
+        }
+
+<span class="fc" id="L52">        long reviewCount = reviewRepository.countByVenueId(venueId);</span>
+<span class="fc" id="L53">        LocalDateTime currentLastReviewAt = reviewRepository.findLastReviewAtByVenueId(venueId);</span>
+
+<span class="fc bfc" id="L55" title="All 2 branches covered.">        if (reviewCount &lt; MIN_REQUIRED_REVIEWS) {</span>
+<span class="fc" id="L56">            return new ReviewSummaryResponse(</span>
+                    venueId,
+                    &quot;INSUFFICIENT_DATA&quot;,
+                    false,
+                    false,
+                    reviewCount,
+                    MIN_REQUIRED_REVIEWS,
+                    null,
+<span class="fc" id="L64">                    List.of(),</span>
+<span class="fc" id="L65">                    List.of(),</span>
+                    &quot;NEUTRAL&quot;,
+                    null
+            );
+        }
+
+<span class="fc" id="L71">        Optional&lt;VenueReviewSummary&gt; existingOpt = summaryRepository.findById(venueId);</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (existingOpt.isPresent()) {</span>
+<span class="fc" id="L73">            VenueReviewSummary cached = existingOpt.get();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">            if (cached.getReviewCountSnapshot() == reviewCount</span>
+<span class="pc bpc" id="L75" title="1 of 2 branches missed.">                    &amp;&amp; Objects.equals(cached.getLastReviewAt(), currentLastReviewAt)) {</span>
+<span class="fc" id="L76">                return toResponse(cached, reviewCount, true, false);</span>
+            }
+        }
+
+<span class="fc" id="L80">        List&lt;Review&gt; latestReviews = reviewRepository.findTop30ByVenueIdOrderByCreatedAtDesc(venueId);</span>
+<span class="fc" id="L81">        List&lt;Map&lt;String, Object&gt;&gt; reviewPayload = latestReviews.stream()</span>
+<span class="fc" id="L82">                .map(review -&gt; {</span>
+<span class="fc" id="L83">                    Map&lt;String, Object&gt; item = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L84">                    item.put(&quot;rating&quot;, review.getRating());</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">                    item.put(&quot;comment&quot;, review.getComment() != null ? review.getComment() : &quot;&quot;);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">                    if (review.getCreatedAt() != null) {</span>
+<span class="fc" id="L87">                        item.put(&quot;createdAt&quot;, review.getCreatedAt().toString());</span>
+                    }
+<span class="fc" id="L89">                    return item;</span>
+                })
+<span class="fc" id="L91">                .toList();</span>
+
+        ReviewSummaryAiResult aiResult;
+        try {
+<span class="fc" id="L95">            aiResult = aiProviderClient.summarizeReviews(venue.getName(), reviewPayload);</span>
+<span class="fc" id="L96">        } catch (AiServiceException ex) {</span>
+<span class="fc bfc" id="L97" title="All 2 branches covered.">            if (existingOpt.isPresent()) {</span>
+<span class="fc" id="L98">                log.warn(&quot;AI review summarization failed for venue #{}; serving stale cached summary: {}&quot;,</span>
+<span class="fc" id="L99">                        venueId, ex.getCode());</span>
+<span class="fc" id="L100">                return toResponse(existingOpt.get(), reviewCount, true, true);</span>
+            }
+<span class="fc" id="L102">            throw ex;</span>
+<span class="fc" id="L103">        }</span>
+
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">        List&lt;String&gt; pros = sanitizeList(aiResult != null ? aiResult.pros() : null);</span>
+<span class="pc bpc" id="L106" title="1 of 2 branches missed.">        List&lt;String&gt; cons = sanitizeList(aiResult != null ? aiResult.cons() : null);</span>
+<span class="pc bpc" id="L107" title="3 of 6 branches missed.">        String summaryText = (aiResult != null &amp;&amp; aiResult.summaryText() != null &amp;&amp; !aiResult.summaryText().isBlank())</span>
+<span class="fc" id="L108">                ? aiResult.summaryText().trim()</span>
+<span class="pc" id="L109">                : &quot;Chưa có tóm tắt chi tiết.&quot;;</span>
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">        String sentiment = normalizeSentiment(aiResult != null ? aiResult.sentiment() : null);</span>
+
+<span class="fc" id="L112">        VenueReviewSummary entity = existingOpt.orElseGet(VenueReviewSummary::new);</span>
+<span class="fc" id="L113">        entity.setVenueId(venueId);</span>
+<span class="fc" id="L114">        entity.setSummaryText(summaryText);</span>
+<span class="fc" id="L115">        entity.setProsJson(writeJson(pros));</span>
+<span class="fc" id="L116">        entity.setConsJson(writeJson(cons));</span>
+<span class="fc" id="L117">        entity.setSentiment(sentiment);</span>
+<span class="fc" id="L118">        entity.setReviewCountSnapshot((int) reviewCount);</span>
+<span class="fc" id="L119">        entity.setLastReviewAt(currentLastReviewAt);</span>
+<span class="fc" id="L120">        LocalDateTime now = LocalDateTime.now();</span>
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (entity.getCreatedAt() == null) {</span>
+<span class="fc" id="L122">            entity.setCreatedAt(now);</span>
+        }
+<span class="fc" id="L124">        entity.setUpdatedAt(now);</span>
+
+<span class="fc" id="L126">        VenueReviewSummary saved = summaryRepository.save(entity);</span>
+<span class="pc bpc" id="L127" title="1 of 2 branches missed.">        VenueReviewSummary effective = saved != null ? saved : entity;</span>
+<span class="fc" id="L128">        return new ReviewSummaryResponse(</span>
+                venueId,
+                &quot;READY&quot;,
+                false,
+                false,
+                reviewCount,
+                MIN_REQUIRED_REVIEWS,
+<span class="fc" id="L135">                effective.getSummaryText(),</span>
+                pros,
+                cons,
+<span class="fc" id="L138">                effective.getSentiment(),</span>
+<span class="fc" id="L139">                effective.getUpdatedAt()</span>
+        );
+    }
+
+    private ReviewSummaryResponse toResponse(
+            VenueReviewSummary entity,
+            long currentReviewCount,
+            boolean cached,
+            boolean stale
+    ) {
+<span class="fc" id="L149">        return new ReviewSummaryResponse(</span>
+<span class="fc" id="L150">                entity.getVenueId(),</span>
+                &quot;READY&quot;,
+                cached,
+                stale,
+                currentReviewCount,
+                MIN_REQUIRED_REVIEWS,
+<span class="fc" id="L156">                entity.getSummaryText(),</span>
+<span class="fc" id="L157">                readStringList(entity.getProsJson()),</span>
+<span class="fc" id="L158">                readStringList(entity.getConsJson()),</span>
+<span class="fc" id="L159">                entity.getSentiment(),</span>
+<span class="fc" id="L160">                entity.getUpdatedAt()</span>
+        );
+    }
+
+    private List&lt;String&gt; readStringList(String json) {
+<span class="pc bpc" id="L165" title="2 of 4 branches missed.">        if (json == null || json.isBlank()) {</span>
+<span class="nc" id="L166">            return List.of();</span>
+        }
+        try {
+<span class="fc" id="L169">            List&lt;String&gt; parsed = objectMapper.readValue(json, STRING_LIST_TYPE);</span>
+<span class="pc bpc" id="L170" title="1 of 2 branches missed.">            return parsed != null ? List.copyOf(parsed) : List.of();</span>
+<span class="nc" id="L171">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L172">            log.warn(&quot;Failed to parse cached review summary JSON list: {}&quot;, ex.getMessage());</span>
+<span class="nc" id="L173">            return List.of();</span>
+        }
+    }
+
+    private String writeJson(List&lt;String&gt; items) {
+        try {
+<span class="fc" id="L179">            return objectMapper.writeValueAsString(items);</span>
+<span class="nc" id="L180">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L181">            throw AiServiceException.unprocessableEntity(&quot;AI_SERIALIZATION_ERROR&quot;, &quot;Failed to serialize review summary.&quot;);</span>
+        }
+    }
+
+    private static List&lt;String&gt; sanitizeList(List&lt;String&gt; items) {
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">        if (items == null) {</span>
+<span class="nc" id="L187">            return List.of();</span>
+        }
+<span class="fc" id="L189">        return items.stream()</span>
+<span class="pc bpc" id="L190" title="2 of 4 branches missed.">                .filter(item -&gt; item != null &amp;&amp; !item.isBlank())</span>
+<span class="fc" id="L191">                .map(String::trim)</span>
+<span class="fc" id="L192">                .toList();</span>
+    }
+
+    private static String normalizeSentiment(String raw) {
+<span class="pc bpc" id="L196" title="2 of 4 branches missed.">        if (raw == null || raw.isBlank()) {</span>
+<span class="nc" id="L197">            return &quot;NEUTRAL&quot;;</span>
+        }
+<span class="fc" id="L199">        String upper = raw.trim().toUpperCase();</span>
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">        return switch (upper) {</span>
+<span class="fc" id="L201">            case &quot;POSITIVE&quot;, &quot;NEUTRAL&quot;, &quot;NEGATIVE&quot;, &quot;MIXED&quot; -&gt; upper;</span>
+<span class="nc" id="L202">            default -&gt; &quot;NEUTRAL&quot;;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

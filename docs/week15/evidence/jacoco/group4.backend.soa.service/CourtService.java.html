@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CourtService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">CourtService.java</span></div><h1>CourtService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Court;
+import group4.backend.soa.enums.CourtStatus;
+import group4.backend.soa.repository.BookingRepository;
+import group4.backend.soa.repository.CourtRepository;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import static group4.backend.soa.service.CourtSchedule.SLOT_MINUTES;
+import static group4.backend.soa.service.CourtSchedule.ZONE;
+
+@Service
+@RequiredArgsConstructor
+public class CourtService {
+    private final CourtRepository courtRepository;
+    private final BookingRepository bookingRepository;
+    private final CourtSchedule schedule;
+    private final EntityManager entities;
+
+    public List&lt;Court&gt; getAllCourts() {
+<span class="nc" id="L31">        return courtRepository.findAll();</span>
+    }
+
+    public List&lt;Court&gt; getCourtsByVenueId(Long venueId) {
+<span class="nc" id="L35">        return courtRepository.findByVenueId(venueId);</span>
+    }
+
+    public List&lt;Court&gt; getCourtsByVenueIdAndStatus(Long venueId, CourtStatus status) {
+<span class="nc" id="L39">        List&lt;Court&gt; courts = courtRepository.findByVenueIdAndStatus(venueId, status);</span>
+<span class="nc bnc" id="L40" title="All 2 branches missed.">        if (courts.isEmpty()) {</span>
+<span class="nc" id="L41">            throw AccessRules.notFound(&quot;Court&quot;);</span>
+        }
+<span class="nc" id="L43">        return courts;</span>
+    }
+
+    public List&lt;Court&gt; getCourtsByVenueIdAndSportTypeId(Long venueId, Long sportTypeId) {
+<span class="nc" id="L47">        List&lt;Court&gt; courts = courtRepository.findByVenueIdAndSportTypeId(venueId, sportTypeId);</span>
+<span class="nc bnc" id="L48" title="All 2 branches missed.">        if (courts.isEmpty()) {</span>
+<span class="nc" id="L49">            throw AccessRules.notFound(&quot;Court&quot;);</span>
+        }
+<span class="nc" id="L51">        return courts;</span>
+    }
+
+    public Court createCourt(Court court) {
+<span class="nc" id="L55">        CourtSchedule.validateRate(court.getBasePricePerHour());</span>
+<span class="nc" id="L56">        return courtRepository.save(court);</span>
+    }
+
+    public Court getCourtById(Long id) {
+<span class="nc" id="L60">        return courtRepository.findById(id)</span>
+<span class="nc" id="L61">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Court&quot;, id));</span>
+    }
+
+    @Transactional
+    public Court updateCourt(Long id, Court court) {
+<span class="nc bnc" id="L66" title="All 2 branches missed.">        return updateCourt(id, court, court.getTeamSize() != null);</span>
+    }
+
+    @Transactional
+    public Court updateCourt(Long id, Court court, boolean updateTeamSize) {
+<span class="nc" id="L71">        CourtSchedule.validateRate(court.getBasePricePerHour());</span>
+<span class="nc" id="L72">        Court existingCourt = courtRepository.lockById(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Court&quot;, id));</span>
+<span class="nc" id="L73">        entities.refresh(existingCourt);</span>
+<span class="nc bnc" id="L74" title="All 2 branches missed.">        if (court.getName() != null) {</span>
+<span class="nc" id="L75">            existingCourt.setName(court.getName().strip());</span>
+        }
+<span class="nc bnc" id="L77" title="All 2 branches missed.">        if (court.getSportType() != null) {</span>
+<span class="nc" id="L78">            existingCourt.setSportType(court.getSportType());</span>
+        }
+<span class="nc bnc" id="L80" title="All 2 branches missed.">        if (court.getStatus() != null) {</span>
+<span class="nc" id="L81">            existingCourt.setStatus(court.getStatus());</span>
+        }
+<span class="nc bnc" id="L83" title="All 2 branches missed.">        if (court.getBasePricePerHour() != null) {</span>
+<span class="nc" id="L84">            existingCourt.setBasePricePerHour(court.getBasePricePerHour());</span>
+        }
+<span class="nc bnc" id="L86" title="All 2 branches missed.">        if (updateTeamSize) {</span>
+<span class="nc" id="L87">            existingCourt.setTeamSize(court.getTeamSize());</span>
+        }
+<span class="nc bnc" id="L89" title="All 2 branches missed.">        if (court.getDescription() != null) {</span>
+<span class="nc bnc" id="L90" title="All 2 branches missed.">            existingCourt.setDescription(court.getDescription().isBlank() ? null : court.getDescription().strip());</span>
+        }
+<span class="nc bnc" id="L92" title="All 2 branches missed.">        if (court.getImageKey() != null) {</span>
+<span class="nc bnc" id="L93" title="All 2 branches missed.">            existingCourt.setImageKey(court.getImageKey().isBlank() ? null : court.getImageKey().strip());</span>
+        }
+<span class="nc bnc" id="L95" title="All 2 branches missed.">        if (court.getSurfaceType() != null) {</span>
+<span class="nc bnc" id="L96" title="All 2 branches missed.">            existingCourt.setSurfaceType(court.getSurfaceType().isBlank() ? null : court.getSurfaceType().strip());</span>
+        }
+<span class="nc bnc" id="L98" title="All 2 branches missed.">        if (court.getWeekendPricePerHour() != null) {</span>
+<span class="nc" id="L99">            existingCourt.setWeekendPricePerHour(court.getWeekendPricePerHour());</span>
+        }
+<span class="nc" id="L101">        return existingCourt;</span>
+    }
+
+    public void deleteCourt(Long id) {
+<span class="nc" id="L105">        Court court = courtRepository.findById(id)</span>
+<span class="nc" id="L106">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Court&quot;, id));</span>
+<span class="nc" id="L107">        courtRepository.delete(court);</span>
+<span class="nc" id="L108">    }</span>
+
+    public Object getAvailability(Long courtId, LocalDate date) {
+<span class="nc" id="L111">        Court court = getCourtById(courtId);</span>
+<span class="nc" id="L112">        var hours = CourtSchedule.hours(court, date);</span>
+<span class="nc" id="L113">        var now = schedule.now();</span>
+<span class="nc" id="L114">        var occupied = bookingRepository.findOccupied(List.of(courtId), hours.open(), hours.close(), now);</span>
+<span class="nc" id="L115">        var slots = new ArrayList&lt;Slot&gt;();</span>
+<span class="nc bnc" id="L116" title="All 2 branches missed.">        for (var start = hours.open(); !start.plusMinutes(SLOT_MINUTES).isAfter(hours.close());</span>
+<span class="nc" id="L117">                start = start.plusMinutes(SLOT_MINUTES)) {</span>
+<span class="nc" id="L118">            var end = start.plusMinutes(SLOT_MINUTES);</span>
+<span class="nc bnc" id="L119" title="All 2 branches missed.">            boolean available = CourtSchedule.canBook(court, start, end, now)</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">                    &amp;&amp; !CourtSchedule.overlaps(occupied, start, end);</span>
+<span class="nc" id="L121">            slots.add(new Slot(instant(start), instant(end), available));</span>
+        }
+<span class="nc" id="L123">        return new Availability(courtId.toString(), date, ZONE.getId(), SLOT_MINUTES, slots);</span>
+    }
+
+    public Object getQuote(Long courtId, LocalDateTime start, LocalDateTime end) {
+<span class="nc" id="L127">        CourtSchedule.validateInterval(start, end);</span>
+<span class="nc" id="L128">        Court court = getCourtById(courtId);</span>
+<span class="nc" id="L129">        var now = schedule.now();</span>
+<span class="nc bnc" id="L130" title="All 4 branches missed.">        boolean priced = CourtSchedule.offered(court) &amp;&amp; CourtSchedule.hours(court, start.toLocalDate()).contains(start, end);</span>
+<span class="nc bnc" id="L131" title="All 2 branches missed.">        boolean available = CourtSchedule.canBook(court, start, end, now)</span>
+<span class="nc bnc" id="L132" title="All 2 branches missed.">                &amp;&amp; !bookingRepository.existsOccupied(courtId, start, end, now);</span>
+<span class="nc" id="L133">        var lines = new ArrayList&lt;QuoteLine&gt;();</span>
+<span class="nc bnc" id="L134" title="All 2 branches missed.">        if (priced) {</span>
+<span class="nc bnc" id="L135" title="All 2 branches missed.">            for (var slot = start; slot.isBefore(end); slot = slot.plusMinutes(SLOT_MINUTES)) {</span>
+<span class="nc" id="L136">                lines.add(new QuoteLine(instant(slot), instant(slot.plusMinutes(SLOT_MINUTES)),</span>
+<span class="nc" id="L137">                        CourtSchedule.slotPrice(court, slot)));</span>
+            }
+        }
+<span class="nc" id="L140">        return new Quote(courtId.toString(), instant(start), instant(end), Duration.between(start, end).toMinutes(),</span>
+<span class="nc bnc" id="L141" title="All 2 branches missed.">                &quot;VND&quot;, priced ? CourtSchedule.price(court, start, end) : null, available, lines);</span>
+    }
+
+    private static String instant(LocalDateTime value) {
+<span class="nc" id="L145">        return value.atZone(ZONE).toInstant().toString();</span>
+    }
+
+<span class="nc" id="L148">    public record Slot(String startTime, String endTime, boolean available) {}</span>
+<span class="nc" id="L149">    public record Availability(String courtId, LocalDate date, String timezone, int slotMinutes, List&lt;Slot&gt; slots) {}</span>
+<span class="fc" id="L150">    public record QuoteLine(String startTime, String endTime, BigDecimal amount) {}</span>
+<span class="fc" id="L151">    public record Quote(String courtId, String startTime, String endTime, long durationMinutes, String currency,</span>
+                        BigDecimal totalPrice, boolean available, List&lt;QuoteLine&gt; lines) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

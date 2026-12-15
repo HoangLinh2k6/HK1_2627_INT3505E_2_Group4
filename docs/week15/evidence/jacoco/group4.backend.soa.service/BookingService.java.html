@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BookingService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">BookingService.java</span></div><h1>BookingService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.enums.BookingStatus;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.repository.BookingRepository;
+import group4.backend.soa.repository.CourtRepository;
+import group4.backend.soa.repository.UserRepository;
+import group4.backend.soa.repository.VenueRepository;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+@RequiredArgsConstructor
+public class BookingService {
+    private final BookingRepository bookingRepository;
+    private final CourtRepository courts;
+    private final UserRepository users;
+    private final VenueRepository venues;
+    private final CourtSchedule schedule;
+    private final EntityManager entities;
+
+    public Page&lt;Booking&gt; getBookingsByUserId(Long id, Pageable pageable) {
+<span class="nc" id="L33">        Validators.validatePagination(pageable.getPageNumber(), pageable.getPageSize());</span>
+<span class="nc" id="L34">        Page&lt;Booking&gt; bookings = bookingRepository.findByUserId(id, pageable);</span>
+<span class="nc bnc" id="L35" title="All 2 branches missed.">        if (bookings.isEmpty()) {</span>
+<span class="nc" id="L36">            throw ApiException.notFound(&quot;BOOKINGS_NOT_FOUND&quot;,</span>
+<span class="nc" id="L37">                    &quot;No bookings found for the current user on page &quot; + pageable.getPageNumber() + &quot;.&quot;);</span>
+        }
+<span class="nc" id="L39">        return bookings;</span>
+    }
+
+    public Page&lt;Booking&gt; getBookingsByVenueId(Long id, Pageable pageable) {
+<span class="nc" id="L43">        Validators.validatePagination(pageable.getPageNumber(), pageable.getPageSize());</span>
+<span class="nc" id="L44">        Page&lt;Booking&gt; bookings = bookingRepository.findByCourtVenueId(id, pageable);</span>
+<span class="nc bnc" id="L45" title="All 2 branches missed.">        if (bookings.isEmpty()) {</span>
+<span class="nc" id="L46">            throw ApiException.notFound(&quot;BOOKINGS_NOT_FOUND&quot;,</span>
+<span class="nc" id="L47">                    &quot;No bookings found for venue #&quot; + id + &quot; on page &quot; + pageable.getPageNumber() + &quot;.&quot;);</span>
+        }
+<span class="nc" id="L49">        return bookings;</span>
+    }
+
+    public Booking getBookingById(Long id) {
+<span class="nc" id="L53">        return bookingRepository.findById(id)</span>
+<span class="nc" id="L54">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Booking createBooking(Booking booking) {
+<span class="nc" id="L59">        var start = booking.getStartTime();</span>
+<span class="nc" id="L60">        var end = booking.getEndTime();</span>
+<span class="nc" id="L61">        var courtId = booking.getCourt().getId();</span>
+<span class="nc" id="L62">        CourtSchedule.validateInterval(start, end);</span>
+
+<span class="nc bnc" id="L64" title="All 2 branches missed.">        if (booking.getRequestKey() != null) {</span>
+<span class="nc" id="L65">            var userId = booking.getUser().getId();</span>
+<span class="nc" id="L66">            booking.setUser(users.lockById(userId).orElseThrow(() -&gt; AccessRules.notFound(&quot;User&quot;, userId)));</span>
+<span class="nc" id="L67">            var previous = bookingRepository.findByUserIdAndRequestKey(userId, booking.getRequestKey());</span>
+<span class="nc bnc" id="L68" title="All 2 branches missed.">            if (previous.isPresent()) {</span>
+<span class="nc" id="L69">                var existing = previous.get();</span>
+<span class="nc bnc" id="L70" title="All 4 branches missed.">                if (!existing.getCourt().getId().equals(courtId) || !existing.getStartTime().equals(start)</span>
+<span class="nc bnc" id="L71" title="All 2 branches missed.">                        || !existing.getEndTime().equals(end)) {</span>
+<span class="nc" id="L72">                    throw conflict(&quot;IDEMPOTENCY_KEY_CONFLICT&quot;,</span>
+<span class="nc" id="L73">                            &quot;Idempotency-Key '&quot; + booking.getRequestKey()</span>
+                                    + &quot;' was already used for another booking (court or time interval). Use a new key for a different booking.&quot;);
+                }
+<span class="nc" id="L76">                return existing;</span>
+            }
+        }
+
+        // Serialize the availability check and insert for each physical court.
+<span class="nc" id="L81">        var court = courts.lockById(courtId).orElseThrow(() -&gt; AccessRules.notFound(&quot;Court&quot;, courtId));</span>
+<span class="nc bnc" id="L82" title="All 2 branches missed.">        if (!CourtSchedule.active(court)) {</span>
+<span class="nc" id="L83">            throw AccessRules.notFound(&quot;Court&quot;, courtId);</span>
+        }
+<span class="nc" id="L85">        var now = schedule.now();</span>
+<span class="nc bnc" id="L86" title="All 2 branches missed.">        if (!start.isAfter(now)) {</span>
+<span class="nc" id="L87">            String message = &quot;Booking startTime (&quot; + start + &quot;) must be in the future (current time in &quot;</span>
+                    + CourtSchedule.ZONE + &quot;: &quot; + now + &quot;).&quot;;
+<span class="nc" id="L89">            throw ApiException.badRequest(&quot;BOOKING_IN_PAST&quot;, message,</span>
+<span class="nc" id="L90">                    FieldError.of(&quot;startTime&quot;, &quot;BOOKING_IN_PAST&quot;, message, start.toString()));</span>
+        }
+<span class="nc" id="L92">        var hours = CourtSchedule.hours(court, start.toLocalDate());</span>
+<span class="nc bnc" id="L93" title="All 2 branches missed.">        if (!hours.contains(start, end)) {</span>
+<span class="nc" id="L94">            String message = &quot;Booking interval (&quot; + start.toLocalTime() + &quot; - &quot; + end.toLocalTime()</span>
+<span class="nc" id="L95">                    + &quot;) must fall within venue opening hours (&quot; + hours.open().toLocalTime() + &quot; - &quot;</span>
+<span class="nc" id="L96">                    + hours.close().toLocalTime() + &quot;) and align to 30-minute slots from opening time.&quot;;</span>
+<span class="nc" id="L97">            throw ApiException.badRequest(&quot;OUTSIDE_OPENING_HOURS&quot;, message,</span>
+<span class="nc" id="L98">                    FieldError.of(&quot;startTime&quot;, &quot;OUTSIDE_OPENING_HOURS&quot;, message, start.toString()));</span>
+        }
+<span class="nc bnc" id="L100" title="All 2 branches missed.">        if (!CourtSchedule.canBook(court, start, end, now)) {</span>
+<span class="nc" id="L101">            throw conflict(&quot;COURT_PRICE_NOT_CONFIGURED&quot;,</span>
+                    &quot;Court #&quot; + courtId + &quot; cannot be booked because it has no basePricePerHour configured.&quot;);
+        }
+<span class="nc bnc" id="L104" title="All 2 branches missed.">        if (bookingRepository.existsOccupied(courtId, start, end, now)) {</span>
+<span class="nc" id="L105">            throw conflict(&quot;BOOKING_TIME_OVERLAP&quot;,</span>
+                    &quot;The requested time interval (&quot; + start + &quot; to &quot; + end + &quot;) on court #&quot; + courtId
+                            + &quot; overlaps with an existing active booking.&quot;);
+        }
+<span class="nc" id="L109">        var holdDeadline = now.plusMinutes(30);</span>
+<span class="nc" id="L110">        booking.setCourt(court);</span>
+<span class="nc" id="L111">        booking.setStatus(BookingStatus.PENDING);</span>
+<span class="nc bnc" id="L112" title="All 2 branches missed.">        booking.setExpiresAt(start.isBefore(holdDeadline) ? start : holdDeadline);</span>
+<span class="nc" id="L113">        booking.setTotalPrice(CourtSchedule.price(court, start, end));</span>
+<span class="nc" id="L114">        return bookingRepository.save(booking);</span>
+    }
+
+    public void deleteBooking(Long id) {
+<span class="nc" id="L118">        Booking booking = bookingRepository.findById(id)</span>
+<span class="nc" id="L119">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+<span class="nc" id="L120">        bookingRepository.delete(booking);</span>
+<span class="nc" id="L121">    }</span>
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void confirmBooking(Long id) {
+        // A hold may expire while confirmation waits. Recheck it under the same court lock as creation.
+<span class="nc" id="L126">        Long courtId = bookingRepository.findCourtId(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+<span class="nc" id="L127">        courts.lockById(courtId).orElseThrow(() -&gt; AccessRules.notFound(&quot;Court&quot;, courtId));</span>
+<span class="nc" id="L128">        Booking booking = lockBooking(id);</span>
+        // Confirmation can extend inventory reservations past the hold deadline.
+<span class="nc" id="L130">        Long venueId = booking.getCourt().getVenue().getId();</span>
+<span class="nc" id="L131">        venues.lockById(venueId).orElseThrow(() -&gt; AccessRules.notFound(&quot;Venue&quot;, venueId));</span>
+<span class="nc" id="L132">        var now = schedule.now();</span>
+<span class="nc bnc" id="L133" title="All 2 branches missed.">        if (booking.getStatus() != BookingStatus.PENDING) {</span>
+<span class="nc" id="L134">            throw conflict(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+                    &quot;Booking #&quot; + id + &quot; cannot be confirmed because its current status is &quot;
+<span class="nc" id="L136">                            + booking.getStatus() + &quot; (expected PENDING).&quot;);</span>
+        }
+<span class="nc bnc" id="L138" title="All 4 branches missed.">        if (booking.getExpiresAt() != null &amp;&amp; !booking.getExpiresAt().isAfter(now)) {</span>
+<span class="nc" id="L139">            throw conflict(&quot;BOOKING_HOLD_EXPIRED&quot;,</span>
+<span class="nc" id="L140">                    &quot;Booking #&quot; + id + &quot; hold expired at &quot; + booking.getExpiresAt() + &quot; and can no longer be confirmed.&quot;);</span>
+        }
+<span class="nc bnc" id="L142" title="All 2 branches missed.">        if (!booking.getStartTime().isAfter(now)) {</span>
+<span class="nc" id="L143">            throw conflict(&quot;BOOKING_ALREADY_STARTED&quot;,</span>
+<span class="nc" id="L144">                    &quot;Booking #&quot; + id + &quot; cannot be confirmed because its start time (&quot; + booking.getStartTime()</span>
+                            + &quot;) has already passed.&quot;);
+        }
+<span class="nc" id="L147">        booking.setStatus(BookingStatus.CONFIRMED);</span>
+<span class="nc" id="L148">    }</span>
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void completeBooking(Long id) {
+<span class="nc" id="L152">        Booking booking = lockBooking(id);</span>
+<span class="nc bnc" id="L153" title="All 4 branches missed.">        if (booking.getCheckedOutAt() != null &amp;&amp; booking.getStatus() == BookingStatus.COMPLETED) {</span>
+<span class="nc" id="L154">            return;</span>
+        }
+<span class="nc bnc" id="L156" title="All 4 branches missed.">        if (booking.getCheckedInAt() != null || bookingRepository.hasServiceOrders(id)) {</span>
+<span class="nc" id="L157">            throw conflict(&quot;CHECKOUT_REQUIRED&quot;,</span>
+                    &quot;Booking #&quot; + id + &quot; has an active check-in or service orders and must be completed via POST /bookings/&quot;
+                            + id + &quot;/check-out.&quot;);
+        }
+<span class="nc bnc" id="L161" title="All 2 branches missed.">        if (booking.getStatus() != BookingStatus.CONFIRMED) {</span>
+<span class="nc" id="L162">            throw conflict(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+                    &quot;Booking #&quot; + id + &quot; cannot be completed because its current status is &quot;
+<span class="nc" id="L164">                            + booking.getStatus() + &quot; (expected CONFIRMED).&quot;);</span>
+        }
+<span class="nc bnc" id="L166" title="All 2 branches missed.">        if (booking.getEndTime().isAfter(schedule.now())) {</span>
+<span class="nc" id="L167">            throw conflict(&quot;BOOKING_NOT_ENDED&quot;,</span>
+<span class="nc" id="L168">                    &quot;Booking #&quot; + id + &quot; cannot be completed before its scheduled end time (&quot; + booking.getEndTime() + &quot;).&quot;);</span>
+        }
+<span class="nc" id="L170">        booking.setStatus(BookingStatus.COMPLETED);</span>
+<span class="nc" id="L171">    }</span>
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancelBooking(Long id) {
+<span class="nc" id="L175">        cancelBooking(id, null);</span>
+<span class="nc" id="L176">    }</span>
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void cancelBooking(Long id, String reason) {
+<span class="nc" id="L180">        Booking booking = lockBooking(id);</span>
+<span class="nc bnc" id="L181" title="All 2 branches missed.">        if (booking.getCheckedInAt() != null) {</span>
+<span class="nc" id="L182">            throw conflict(&quot;BOOKING_ALREADY_CHECKED_IN&quot;,</span>
+                    &quot;Booking #&quot; + id + &quot; is already checked in and cannot be cancelled. Use POST /bookings/&quot;
+                            + id + &quot;/check-out instead.&quot;);
+        }
+<span class="nc bnc" id="L186" title="All 2 branches missed.">        switch (booking.getStatus()) {</span>
+            case PENDING:
+            case CONFIRMED:
+<span class="nc" id="L189">                booking.setStatus(BookingStatus.CANCELLED);</span>
+<span class="nc bnc" id="L190" title="All 4 branches missed.">                if (reason != null &amp;&amp; !reason.isBlank()) {</span>
+<span class="nc" id="L191">                    booking.setCancelReason(reason.strip());</span>
+                }
+                break;
+            default:
+<span class="nc" id="L195">                throw ApiException.badRequest(&quot;INVALID_BOOKING_STATUS&quot;,</span>
+                        &quot;Booking #&quot; + id + &quot; cannot be cancelled because its current status is &quot;
+<span class="nc" id="L197">                                + booking.getStatus() + &quot; (only PENDING or CONFIRMED bookings can be cancelled).&quot;);</span>
+        }
+<span class="nc" id="L199">    }</span>
+
+    private Booking lockBooking(Long id) {
+<span class="nc" id="L202">        Booking booking = bookingRepository.lockById(id).orElseThrow(() -&gt; AccessRules.notFound(&quot;Booking&quot;, id));</span>
+        // The controller can have loaded this entity before the transaction for access checks.
+<span class="nc" id="L204">        entities.refresh(booking);</span>
+<span class="nc" id="L205">        return booking;</span>
+    }
+
+    private static ResponseStatusException conflict(String code, String detail) {
+<span class="nc" id="L209">        return ApiException.conflict(code, detail);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

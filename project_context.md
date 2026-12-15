@@ -1,6 +1,6 @@
 # Project Context — Đặt Sân (INT3505E Group 4)
 
-Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 2 thành phần chính của hệ thống đặt sân thể thao trực tuyến **Đặt Sân**: **Backend** (`Backend/`) và **Frontend** (`Frontend/`).
+Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 3 thành phần chính của hệ thống đặt sân thể thao trực tuyến **Đặt Sân**: **Backend** (`Backend/`), **CvService** (`CvService/` — microservice Computer Vision độc lập), và **Frontend** (`Frontend/`).
 
 ---
 
@@ -19,14 +19,17 @@ Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 2 thành phần chính c�
 - **Runtime & Framework**: Java 21, Spring Boot `4.1.2` (`spring-boot-starter-webmvc`, `spring-boot-starter-data-jpa`, `spring-boot-starter-security`, `spring-boot-starter-validation`), Lombok.
 - **Database**: MySQL 8 (`mysql-connector-j`), `spring.jpa.hibernate.ddl-auto=update`.
 - **Lưu trữ ảnh thuê dụng cụ**: Cloudinary (upload dạng `authenticated` asset vào folder `rental-photos`, cấu hình qua `CLOUDINARY_URL`).
-- **Tích hợp AI**: Gemini API (`GeminiAiProviderClient` hỗ trợ xoay vòng nhiều API key qua `ApiKeyRotator`) và chế độ offline fallback (`StubAiProviderClient`), chuyển đổi bằng `APP_AI_PROVIDER=stub|live`.
+- **Tích hợp AI**: Hỗ trợ 3 chế độ qua `APP_AI_PROVIDER=stub|live|hybrid`:
+  - `stub`: `StubAiProviderClient` (offline demo).
+  - `live`: `GeminiAiProviderClient` (xoay vòng nhiều API key qua `ApiKeyRotator`).
+  - `hybrid`: `HybridAiProviderClient` gọi `CvDamageClient` (`CvService` cục bộ trên `:8001`, ép `HTTP/1.1`, timeout `5s`, header `X-Internal-Api-Key`) cho đánh giá hư hại dụng cụ; nếu `confidence < 0.75` hoặc lỗi/timeout thì tự động fallback sang `Gemini`/`Stub` (Voice Search & Review Summary ủy quyền thẳng cho fallback provider).
 - **Context path & Port**: `/api/v1`, port mặc định `8080` (Docker container mặc định `PORT=10000` với multi-stage build `maven:3.9-eclipse-temurin-21` → `eclipse-temurin:21-jre`).
 - **Giới hạn upload**: 5MB/file, 6MB/request (`application.properties`).
 - **Biến môi trường chính** (mẫu tại `Backend/.env.example`):
   - DB: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` (kết nối `defaultdb?sslMode=REQUIRED`).
   - Auth/CORS: `APP_AUTH_SECURE_COOKIE` (`false` khi chạy HTTP local), `APP_AUTH_ALLOWED_ORIGINS` (VD: `http://localhost:5173,http://127.0.0.1:5173`), `APP_AUTH_COOKIE_PATH` (mặc định `/`).
   - Cloudinary: `CLOUDINARY_URL`, `APP_CLOUDINARY_ASSET_FOLDER`.
-  - AI Provider: `APP_AI_PROVIDER` (`stub` | `live`), `APP_AI_GEMINI_MODEL`, `APP_AI_GEMINI_BASE_URL`, `APP_AI_GEMINI_API_KEYS`, `APP_AI_GEMINI_TIMEOUT_SECONDS`, `APP_AI_GEMINI_MAX_RETRIES`.
+  - AI Provider: `APP_AI_PROVIDER` (`stub` | `live` | `hybrid`), `APP_AI_GEMINI_MODEL`, `APP_AI_GEMINI_BASE_URL`, `APP_AI_GEMINI_API_KEYS`, `APP_AI_GEMINI_TIMEOUT_SECONDS`, `APP_AI_GEMINI_MAX_RETRIES`, `APP_AI_CV_BASE_URL`, `APP_AI_CV_TIMEOUT_SECONDS`, `APP_AI_CV_CONFIDENCE_THRESHOLD`, `APP_AI_CV_API_KEY`, `APP_AI_CV_FALLBACK_PROVIDER`.
 - **Lệnh chạy, seed & tài liệu**:
   - Chạy local: `.\mvnw.cmd spring-boot:run`
   - Swagger UI: `http://localhost:8080/api/v1/swagger-ui.html` (OpenAPI spec đầy đủ 73 operations tại `src/main/resources/static/openapi.yaml`).
@@ -38,26 +41,26 @@ Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 2 thành phần chính c�
 | Package / Thư mục | Vai trò |
 | --- | --- |
 | `auth/` | `SecurityConfig`, `BearerFilter`, `AuthController`, `AuthService`, `AuthSession`, `AuthSessionRepository`, `AccessRules`, `AccountProvisioning`, `AuthPrincipal`, `AuthUser`. |
-| `ai/` | Tính năng AI tách riêng theo sub-package: `client/` (`AiProviderClient`, `GeminiAiProviderClient`, `StubAiProviderClient`, `ApiKeyRotator`), `config/` (`AiProperties`, `AiClientConfiguration`), `controller/` (`VoiceSearchController`, `ReviewSummaryController`, `DamageAssessmentController`), `dto/`, `service/` (`VoiceSearchService`, `ReviewSummaryService`, `DamageAssessmentService`). |
-| `config/` | `RequestLoggingFilter` (ghi log request/response). |
-| `controller/` | 18 REST controllers theo từng tài nguyên (Venues, Courts, Bookings, Payments, Reviews, SportTypes, Users, VenueAddons, BookingAddons, RentalPhotos, `OwnerUpgradeController`, `HealthController`...). |
+| `ai/` | Tính năng AI tách riêng theo sub-package: `client/` (`AiProviderClient`, `GeminiAiProviderClient`, `StubAiProviderClient`, `CvDamageClient`, `HybridAiProviderClient`, `ApiKeyRotator`), `config/` (`AiProperties`, `AiClientConfiguration`), `controller/` (`VoiceSearchController`, `ReviewSummaryController`, `DamageAssessmentController`), `dto/`, `service/` (`VoiceSearchService`, `ReviewSummaryService`, `DamageAssessmentService`). |
+| `config/` | `RequestLoggingFilter` (ghi log request/response), `RateLimitFilter` & `RateLimitProperties` (in-memory Token Bucket rate limiting). |
+| `controller/` | 18 REST controllers theo từng tài nguyên (Venues, Courts — gồm Quote Versioning `v1`/`v2` qua `X-API-Version`, Bookings, Payments, Reviews, SportTypes, Users, VenueAddons, BookingAddons, RentalPhotos, `OwnerUpgradeController`, `HealthController`...). |
 | `service/` | Xử lý nghiệp vụ: `VenueService`, `VenueSearch`, `CourtService`, `CourtSchedule`, `BookingService`, `BookingHoldExpiry`, `PaymentService`, `ReviewService`, `SportTypeService`, `UserService`, `OwnerUpgradeService`, `AddonService`, `RentalPhotoService`, `CloudinaryRentalPhotos`, `CloudinaryRentalPhotoDownloader`, `RentalPhotoDownloader`, `RentalPhotoMigration`. |
 | `repository/` | Spring Data JPA repositories (`User`, `Venue`, `Court`, `Booking`, `Payment`, `Review`, `SportType`, `EquipmentRental`, `RentalPhoto`, `OwnerUpgradeRequest`, `VenueReviewSummary`, `RentalDamageAssessment`) và `AddonStore`. |
 | `entity/` | 15 JPA entities + `StringListConverter`. |
-| `dto/` | `AddonModels`, `OwnerUpgradeResponse` và các record/DTO phục vụ request/response. |
+| `dto/` | `AddonModels`, `OwnerUpgradeResponse` (masking PII `forApplicant()` vs `forAdmin()`), `QuoteV2Response` và các record/DTO phục vụ request/response. |
 | `enums/` | 11 enums định nghĩa trạng thái và phân loại nghiệp vụ. |
-| `error/` | `ApiException`, `AiServiceException`, `ApiErrorResponse`, `GlobalExceptionHandler` (chuẩn RFC 9457), `Validators`. |
-| `Backend/migrations/` | 4 file SQL migration thủ công cho môi trường quản lý schema (`V001` → `V004`). |
+| `error/` | `ApiException`, `AiServiceException`, `ApiErrorResponse` (sanitize PII gồm `idcard`, `bankaccount`), `GlobalExceptionHandler` (chuẩn RFC 9457), `Validators`. |
+| `Backend/migrations/` | 6 file SQL migration theo nguyên tắc expand-and-contract (`V001` → `V004`, `V005__perf_indexes.sql`, `V006__owner_kyc_and_venue_metadata.sql`). |
 | `Backend/seed/` | `seed_catalog.sql` chứa dữ liệu mẫu cơ sở, sân, môn thể thao và dịch vụ. |
 
 ### 2.3. Data Model & Enums
 - **Entities chính**:
   - `users`: `id`, `email` (unique), `password_hash`, `full_name`, `phone`, `role`.
   - `auth_sessions`: lưu hash của access/refresh token và thời gian hết hạn.
-  - `owner_upgrade_requests`: `id`, `user_id`, `business_name`, `phone`, `note`, `status`, `reviewed_by`, `review_note`, `created_at`, `reviewed_at`.
+  - `owner_upgrade_requests`: `id`, `user_id`, `business_name`, `phone`, `note`, `status`, `reviewed_by`, `review_note`, `created_at`, `reviewed_at` + nhóm KYC (`V006`): `id_card_number`, `business_license_number`, `sports_license_number`, `bank_name`, `bank_account_number`, `bank_account_holder`.
   - `sport_types`: `id`, `name` (unique).
-  - `venues`: `id`, `owner_id`, `name`, `address`, `district`, `city`, `description`, `open_time`, `close_time`, `status`, `amenities` (list string), `image_key`.
-  - `courts`: `id`, `venue_id`, `sport_type_id`, `name`, `base_price_per_hour`, `status`, `team_size`, `description`, `image_key`.
+  - `venues`: `id`, `owner_id`, `name`, `address`, `district`, `city`, `description`, `open_time`, `close_time`, `status`, `amenities` (list string), `image_key` + metadata (`V006`): `latitude`, `longitude`, `deposit_percent`, `cancellation_policy`.
+  - `courts`: `id`, `venue_id`, `sport_type_id`, `name`, `base_price_per_hour`, `weekend_price_per_hour` (`V006`), `surface_type` (`V006`), `status`, `team_size`, `description`, `image_key`.
   - `bookings`: `id`, `user_id`, `court_id`, `start_time`, `end_time`, `total_price`, `status`, `expires_at`, `checked_in_at`, `checked_out_at`, `note`, `cancel_reason`, `request_key` (unique theo `user_id, request_key`).
   - `payments`: `id`, `booking_id`, `amount`, `method`, `status`, `transaction_ref`, `paid_at`, `created_at`, `request_key` (unique theo `booking_id, request_key`).
   - `reviews`: `id`, `venue_id`, `user_id`, `booking_id` (unique 1-1), `rating` (1–5), `comment`, `created_at`.
@@ -87,10 +90,10 @@ Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 2 thành phần chính c�
 - **Phân quyền tầng URL** (`SecurityConfig`) kết hợp **phân quyền tầng tài nguyên** (`AccessRules` — ẩn tài nguyên không có quyền bằng `404 RESOURCE_NOT_FOUND` để tránh rò rỉ thông tin).
 
 ### 2.5. Quy tắc nghiệp vụ trọng tâm
-- **Lịch & Giá sân**: Chia khung 30 phút tính từ giờ mở cửa theo `Asia/Ho_Chi_Minh`. Khung giờ cao điểm từ `17:00` đến `21:59` cộng thêm `100,000 VND/giờ`. Sân chưa cấu hình `basePricePerHour` vẫn hiển thị nhưng không đặt được.
+- **Lịch & Giá sân**: Chia khung 30 phút tính từ giờ mở cửa theo `Asia/Ho_Chi_Minh`. Khung giờ cao điểm từ `17:00` đến `21:59` cộng thêm `100,000 VND/giờ`. Thứ 7/Chủ nhật tự động dùng `weekendPricePerHour` nếu có cấu hình (fallback về `basePricePerHour` khi `null`). Sân chưa cấu hình `basePricePerHour` vẫn hiển thị nhưng không đặt được. `GET /courts/{courtId}/quote` hỗ trợ versioning `v1` (mặc định, gắn header `Deprecation`/`Sunset`/`Link`) và `v2` (`X-API-Version: 2`).
 - **Đặt sân & Idempotency**: Booking mới lấy giá từ server quote, giữ chỗ tối đa 30 phút (hoặc tới giờ bắt đầu chơi). Hỗ trợ header `Idempotency-Key` cho `POST /bookings`, `POST /bookings/{id}/payments`, `POST /bookings/{id}/services`.
 - **Thanh toán**: Số tiền cần thanh toán được tính từ `courtTotal + deliveredServicesTotal - paidAmount`. Chủ sân xác nhận nhận tiền (`POST /payments/{id}/confirm`), hai bên có thể hủy giao dịch đang chờ (`POST /payments/{id}/cancel`).
-- **Nâng quyền Customer → Owner**: `CUSTOMER` gửi yêu cầu kèm tên cơ sở/SĐT/ghi chú (`POST /owner-requests`) và theo dõi tại `GET /owner-requests/me`; `ADMIN` duyệt (`approve`, tự động nâng role user lên `OWNER`) hoặc từ chối (`reject`) kèm ghi chú.
+- **Nâng quyền Customer → Owner (kèm KYC & PII Masking)**: `CUSTOMER` gửi yêu cầu kèm tên cơ sở/SĐT/ghi chú và các trường KYC tùy chọn (`idCardNumber`, `businessLicenseNumber`, `sportsLicenseNumber`, `bankName`, `bankAccountNumber`, `bankAccountHolder`) tại `POST /owner-requests`; response cho `CUSTOMER` luôn ẩn PII (`idCardNumberMasked`, `bankAccountNumberMasked`), chỉ `ADMIN` xem đầy đủ khi duyệt (`approve` tự động nâng role lên `OWNER`) hoặc từ chối (`reject`).
 - **Dịch vụ & Thuê dụng cụ**:
   1. Owner tạo dịch vụ `CONSUMABLE` (tồn kho) hoặc `RENTAL` (đăng ký mã thiết bị `equipment_assets`).
   2. Customer đặt dịch vụ kèm booking → giữ tồn kho/thiết bị. Có thể hủy order chưa giao.
@@ -121,8 +124,21 @@ Tài liệu ngữ cảnh kỹ thuật tổng hợp cho 2 thành phần chính c�
 | **AI Features** | `POST /ai/voice-search`, `GET /venues/{venueId}/reviews/summary` (Public); `POST/GET /equipment-rentals/{rentalId}/damage-assessment` (`OWNER`/`ADMIN`) | Theo vai trò |
 
 ### 2.7. Kiểm thử Backend (`Backend/src/test/java/group4/backend/soa/`)
-- Offline Unit/WebMvc tests (không cần DB): `AuthApiTests`, `CourtScheduleTests`, `AddonApiTests`, `AddonServiceTests`, `PaymentAndMetadataApiTests`, `ErrorResponseApiTests`, `CloudinaryRentalPhotosTests`, `OwnerUpgradeApiTests`, `AiFeaturesApiTests`, `AiProviderClientTests`.
+- Offline Unit/WebMvc tests (**14 test classes, 80/80 PASS**, JaCoCo Instruction `60.02%`, Branch `38.82%`, Line `59.69%`): `AuthApiTests`, `CourtScheduleTests`, `AddonApiTests`, `AddonServiceTests`, `PaymentAndMetadataApiTests`, `ErrorResponseApiTests`, `CloudinaryRentalPhotosTests`, `OwnerUpgradeApiTests`, `AiFeaturesApiTests`, `AiProviderClientTests`, `HybridAiProviderClientTests`, `SecurityAuditApiTests`, `RateLimitAndSecurityHeadersApiTests`, `QuoteVersioningApiTests`.
 - MySQL integration tests: `BookingMysqlTests` (yêu cầu biến môi trường `BOOKING_TEST_MYSQL_URL` với DB bắt đầu bằng `booking_test_`).
+
+---
+
+## 2B. Microservice Computer Vision (`CvService/`)
+
+- **Mục tiêu:** Microservice FastAPI độc lập (cổng mặc định `8001`, non-root `CvService/Dockerfile` trên `python:3.12-slim`) đánh giá hư hại tổng quát (class-agnostic) cho mọi loại dụng cụ thuê từ 4 ảnh (`CHECK_IN`/`CHECK_OUT` × `OVERVIEW`/`DETAIL`), tích hợp với `Backend` qua `APP_AI_PROVIDER=hybrid`.
+- **Kiến trúc 2 tầng (`CvService/app/`):**
+  1. **Quality Gate (`quality.py`):** Đo Laplacian blur variance & mean brightness trên ảnh gốc trước khi tách nền (hạ mạnh `quality_score < 0.55` khi ảnh mờ/tối/cháy sáng).
+  2. **Tầng 1 — Foreground Segmentation (`segmenter.py`):** Dùng `rembg` (`u2netp` ONNX) tách tiền cảnh lên nền xám trung tính `RGB(128,128,128)`, lọc thành phần liên thông nhiễu, tight-crop padding 8% + letterbox vuông (tự fallback center-crop 85% với `seg_score=0.45` nếu mask rỗng/tràn khung).
+  3. **Tầng 2 — Siamese ONNX (`siamese_infer.py`, `pipeline.py`):** Chạy `CvService/models/siamese_damage.onnx` (`MobileNetV3-Small` backbone, opset 17, `5.89 MB`) trên 2 cặp `OVERVIEW` (0.4) & `DETAIL` (0.6), trả `modelName="cv-u2net-siamese-v1"`, `conditionStatus` (`INTACT | MINOR_WEAR | DAMAGED | SEVERE_DAMAGE`), `damageScore`, `confidence`, `findings`, `recommendation`.
+- **Endpoints (`app/main.py`):** `GET /health` và `POST /internal/v1/damage-assess` (bảo vệ bằng `X-Internal-Api-Key` khi cấu hình `CV_INTERNAL_API_KEY`).
+- **Training Pipeline (`CvService/training/`):** `fetch_data.py` (tải & lọc ảnh dụng cụ thật vào `training/data/raw/`, đã gitignore), `dataset_cutpaste.py` (cache `--pre-segment` vào `training/data/segmented/`, sinh cặp CutPaste/vết nứt trong vùng vật thể), `siamese_model.py`, `train_siamese.py` (CUDA AMP, `AdamW` phân tầng LR, `CosineAnnealingLR`, export best checkpoint ONNX + `models/model_meta.json`). Đã huấn luyện trên `1.074` ảnh dụng cụ thể thao thật tách nền (`val_acc = 76.39%`, `val_mae_score = 9.91`).
+- **Kiểm thử (`CvService/tests/test_pipeline.py`):** `pytest -v` (**4/4 PASS**).
 
 ---
 

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CourtSchedule.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">CourtSchedule.java</span></div><h1>CourtSchedule.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.entity.Court;
+import group4.backend.soa.enums.CourtStatus;
+import group4.backend.soa.enums.VenueStatus;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.BookingRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+@Component
+@RequiredArgsConstructor
+public class CourtSchedule {
+<span class="fc" id="L28">    public static final ZoneId ZONE = ZoneId.of(&quot;Asia/Ho_Chi_Minh&quot;);</span>
+    public static final int SLOT_MINUTES = 30;
+<span class="fc" id="L30">    private static final LocalTime PEAK_START = LocalTime.of(17, 0);</span>
+<span class="fc" id="L31">    private static final LocalTime PEAK_END = LocalTime.of(22, 0);</span>
+<span class="fc" id="L32">    private static final BigDecimal PEAK_SURCHARGE = BigDecimal.valueOf(100_000);</span>
+<span class="fc" id="L33">    private static final BigDecimal MAX_HOURLY_RATE = BigDecimal.valueOf(100_000_000);</span>
+<span class="fc" id="L34">    private static final BigDecimal SLOTS_PER_HOUR = BigDecimal.valueOf(2);</span>
+
+    private final Clock clock;
+
+    public LocalDateTime now() {
+<span class="fc" id="L39">        return LocalDateTime.ofInstant(clock.instant(), ZONE).truncatedTo(ChronoUnit.MICROS);</span>
+    }
+
+    public static LocalDateTime parseTime(String value) {
+<span class="fc" id="L43">        return parseTime(&quot;time&quot;, value);</span>
+    }
+
+    public static LocalDateTime parseTime(String fieldName, String value) {
+<span class="pc bpc" id="L47" title="2 of 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L48">            String message = fieldName + &quot; is required (ISO-8601 date-time, e.g. '2030-01-02T17:00:00+07:00').&quot;;</span>
+<span class="nc" id="L49">            throw ApiException.badRequest(&quot;INVALID_DATETIME&quot;, message,</span>
+<span class="nc" id="L50">                    FieldError.of(fieldName, &quot;REQUIRED&quot;, message));</span>
+        }
+        try {
+<span class="fc" id="L53">            return OffsetDateTime.parse(value).atZoneSameInstant(ZONE).toLocalDateTime();</span>
+<span class="nc" id="L54">        } catch (DateTimeParseException ignored) {</span>
+            try {
+<span class="nc" id="L56">                return LocalDateTime.parse(value);</span>
+<span class="nc" id="L57">            } catch (DateTimeParseException invalid) {</span>
+<span class="nc" id="L58">                String message = &quot;Invalid date-time format for '&quot; + fieldName</span>
+                        + &quot;'. Use ISO-8601 format such as '2030-01-02T17:00:00+07:00' or '2030-01-02T17:00:00'.&quot;;
+<span class="nc" id="L60">                throw ApiException.badRequest(&quot;INVALID_DATETIME&quot;, message,</span>
+<span class="nc" id="L61">                        FieldError.of(fieldName, &quot;INVALID_FORMAT&quot;, message, value));</span>
+            }
+        }
+    }
+
+    public static void validateInterval(LocalDateTime start, LocalDateTime end) {
+<span class="pc bpc" id="L67" title="2 of 4 branches missed.">        if (start == null || end == null) {</span>
+<span class="nc" id="L68">            throw ApiException.badRequest(&quot;INVALID_TIME_INTERVAL&quot;,</span>
+                    &quot;Both startTime and endTime are required.&quot;);
+        }
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">        if (!end.isAfter(start)) {</span>
+<span class="nc" id="L72">            String message = &quot;endTime (&quot; + end + &quot;) must be strictly after startTime (&quot; + start + &quot;).&quot;;</span>
+<span class="nc" id="L73">            throw ApiException.badRequest(&quot;INVALID_TIME_INTERVAL&quot;, message,</span>
+<span class="nc" id="L74">                    FieldError.of(&quot;endTime&quot;, &quot;INVALID_TIME_RANGE&quot;, message, end.toString()));</span>
+        }
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">        if (!start.toLocalDate().equals(end.toLocalDate())) {</span>
+<span class="nc" id="L77">            String message = &quot;startTime and endTime must fall on the same local date in &quot; + ZONE + &quot;.&quot;;</span>
+<span class="nc" id="L78">            throw ApiException.badRequest(&quot;INVALID_TIME_INTERVAL&quot;, message,</span>
+<span class="nc" id="L79">                    FieldError.of(&quot;endTime&quot;, &quot;DIFFERENT_LOCAL_DATE&quot;, message, end.toString()));</span>
+        }
+<span class="pc bpc" id="L81" title="1 of 2 branches missed.">        if (!aligned(start, end)) {</span>
+<span class="fc" id="L82">            long minutes = Duration.between(start, end).toMinutes();</span>
+<span class="fc" id="L83">            String message = &quot;Duration (&quot; + minutes + &quot; minutes) must be a positive multiple of &quot;</span>
+                    + SLOT_MINUTES + &quot; minutes.&quot;;
+<span class="fc" id="L85">            throw ApiException.badRequest(&quot;INVALID_DURATION&quot;, message,</span>
+<span class="fc" id="L86">                    FieldError.of(&quot;endTime&quot;, &quot;INVALID_DURATION&quot;, message, end.toString()));</span>
+        }
+<span class="nc" id="L88">    }</span>
+
+    public static void validateRate(BigDecimal rate) {
+<span class="nc bnc" id="L91" title="All 6 branches missed.">        if (rate != null &amp;&amp; (rate.signum() &lt;= 0 || rate.compareTo(MAX_HOURLY_RATE) &gt; 0</span>
+<span class="nc bnc" id="L92" title="All 2 branches missed.">                || rate.stripTrailingZeros().scale() &gt; 0)) {</span>
+<span class="nc" id="L93">            String message = &quot;basePricePerHour must be a whole integer between 1 and 100,000,000 VND.&quot;;</span>
+<span class="nc" id="L94">            throw ApiException.badRequest(&quot;INVALID_BASE_PRICE&quot;, message,</span>
+<span class="nc" id="L95">                    FieldError.of(&quot;basePricePerHour&quot;, &quot;INVALID_VALUE&quot;, message, rate));</span>
+        }
+<span class="nc" id="L97">    }</span>
+
+    public static Hours hours(Court court, LocalDate date) {
+<span class="fc" id="L100">        var venue = court.getVenue();</span>
+<span class="pc bpc" id="L101" title="1 of 2 branches missed.">        LocalTime open = venue.getOpenTime() == null ? LocalTime.of(6, 0) : venue.getOpenTime();</span>
+<span class="pc bpc" id="L102" title="1 of 2 branches missed.">        LocalTime close = venue.getCloseTime() == null ? LocalTime.of(23, 0) : venue.getCloseTime();</span>
+<span class="fc" id="L103">        return new Hours(date.atTime(open), date.atTime(close));</span>
+    }
+
+    public static boolean active(Court court) {
+<span class="pc bpc" id="L107" title="2 of 4 branches missed.">        return court.getStatus() == CourtStatus.AVAILABLE &amp;&amp; court.getVenue().getStatus() == VenueStatus.ACTIVE;</span>
+    }
+
+    public static boolean offered(Court court) {
+<span class="pc bpc" id="L111" title="2 of 6 branches missed.">        return active(court) &amp;&amp; court.getBasePricePerHour() != null &amp;&amp; court.getBasePricePerHour().signum() &gt; 0;</span>
+    }
+
+    public static boolean canBook(Court court, LocalDateTime start, LocalDateTime end, LocalDateTime now) {
+<span class="pc bpc" id="L115" title="1 of 6 branches missed.">        return offered(court) &amp;&amp; start.isAfter(now) &amp;&amp; hours(court, start.toLocalDate()).contains(start, end);</span>
+    }
+
+    public static boolean overlaps(List&lt;BookingRepository.OccupiedInterval&gt; occupied, LocalDateTime start, LocalDateTime end) {
+<span class="nc bnc" id="L119" title="All 2 branches missed.">        return occupied.stream().anyMatch(interval -&gt; interval.getStartTime().isBefore(end)</span>
+<span class="nc bnc" id="L120" title="All 2 branches missed.">                &amp;&amp; interval.getEndTime().isAfter(start));</span>
+    }
+
+    public static BigDecimal baseRateFor(Court court, LocalDateTime slot) {
+<span class="fc" id="L124">        DayOfWeek day = slot.getDayOfWeek();</span>
+<span class="fc bfc" id="L125" title="All 4 branches covered.">        boolean isWeekend = day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY;</span>
+<span class="fc bfc" id="L126" title="All 4 branches covered.">        if (isWeekend &amp;&amp; court.getWeekendPricePerHour() != null) {</span>
+<span class="fc" id="L127">            return court.getWeekendPricePerHour();</span>
+        }
+<span class="fc" id="L129">        return court.getBasePricePerHour();</span>
+    }
+
+    public static BigDecimal hourlyRate(Court court, LocalDateTime slot) {
+<span class="fc" id="L133">        BigDecimal baseRate = baseRateFor(court, slot);</span>
+<span class="fc" id="L134">        LocalTime time = slot.toLocalTime();</span>
+<span class="pc bpc" id="L135" title="1 of 4 branches missed.">        return !time.isBefore(PEAK_START) &amp;&amp; time.isBefore(PEAK_END)</span>
+<span class="fc" id="L136">                ? baseRate.add(PEAK_SURCHARGE) : baseRate;</span>
+    }
+
+    public static BigDecimal price(Court court, LocalDateTime start, LocalDateTime end) {
+<span class="fc" id="L140">        BigDecimal amount = BigDecimal.ZERO;</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        for (var slot = start; slot.isBefore(end); slot = slot.plusMinutes(SLOT_MINUTES)) {</span>
+<span class="fc" id="L142">            amount = amount.add(slotPrice(court, slot));</span>
+        }
+<span class="fc" id="L144">        return amount;</span>
+    }
+
+    public static BigDecimal slotPrice(Court court, LocalDateTime slot) {
+<span class="fc" id="L148">        return hourlyRate(court, slot).divide(SLOTS_PER_HOUR, 0, RoundingMode.HALF_UP);</span>
+    }
+
+    private static boolean aligned(LocalDateTime anchor, LocalDateTime time) {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        return Duration.between(anchor, time).toNanos() % Duration.ofMinutes(SLOT_MINUTES).toNanos() == 0;</span>
+    }
+
+<span class="fc" id="L155">    public record Hours(LocalDateTime open, LocalDateTime close) {</span>
+        public boolean contains(LocalDateTime start, LocalDateTime end) {
+<span class="pc bpc" id="L157" title="1 of 8 branches missed.">            return !start.isBefore(open) &amp;&amp; !end.isAfter(close) &amp;&amp; aligned(open, start) &amp;&amp; aligned(open, end);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -24,6 +24,12 @@ Hệ thống áp dụng chiến lược **2 tầng** để vừa đảm bảo r�
 | **Additive (Tương thích ngược)** | Thêm endpoint mới; thêm field **tùy chọn** vào request body hoặc query param có giá trị mặc định; thêm field mới vào JSON response; nới lỏng ràng buộc validation; thêm giá trị enum mới (client cần xử lý an toàn). | Phát hành trực tiếp trên phiên bản hiện tại (`v1`), cập nhật `openapi.yaml` và changelog, **không** cần tăng version. |
 | **Breaking (Phá vỡ tương thích)** | Đổi tên hoặc xóa field trong response/request; đổi kiểu dữ liệu (vd: từ số nguyên `totalPrice: 300000` sang object `total: { amount: 300000, currency: "VND" }`); thêm field bắt buộc mới trong request; siết chặt validation; thay đổi ngữ nghĩa HTTP status code; xóa endpoint. | **Bắt buộc** mở phiên bản mới (qua `X-API-Version: 2` hoặc `/api/v2`), duy trì song song bản cũ và kích hoạt lộ trình Deprecation 180 ngày. |
 
+#### Dẫn chứng thực tế cho thay đổi Additive (tương thích ngược 100%) vừa triển khai
+Migration `Backend/migrations/V006__owner_kyc_and_venue_metadata.sql` áp dụng nguyên tắc **expand-and-contract** (chỉ thêm cột `NULL` hoặc có giá trị mặc định) kèm các field tùy chọn trên API `v1`:
+- **`POST /owner-requests`:** Bổ sung nhóm trường KYC tùy chọn (`idCardNumber`, `businessLicenseNumber`, `sportsLicenseNumber`, `bankName`, `bankAccountNumber`, `bankAccountHolder`). Client/Frontend cũ gửi payload 3 trường (`businessName`, `phone`, `note`) vẫn hoạt động bình thường (`kycComplete: false`) mà không cần sửa một dòng code nào.
+- **`POST/PUT /venues`:** Bổ sung `latitude`, `longitude`, `depositPercent`, `cancellationPolicy` (tùy chọn).
+- **`POST/PUT /courts` & `GET /courts/{id}/quote`:** Bổ sung `surfaceType` và `weekendPricePerHour` (tùy chọn). Khi `weekendPricePerHour == null`, `CourtSchedule` tự động fallback về `basePricePerHour` cho Thứ 7/Chủ nhật; consumer mới có thể khai thác ngay báo giá cuối tuần trên cả `quote v1` và `quote v2`.
+
 ---
 
 ## 2. Kịch bản Minh họa Thực tế: Tiến hóa `v1 → v2` trên `GET /api/v1/courts/{courtId}/quote`
@@ -134,7 +140,7 @@ Push / PR (main)
    │
    ▼
 [Job 1: Test Backend — ubuntu-latest, JDK 21 Temurin]
-   └─ mvn -B test -Dtest='!BookingMysqlTests,!BackendApplicationTests' (69/69 tests)
+   └─ mvn -B test -Dtest='!BookingMysqlTests,!BackendApplicationTests' (80/80 tests)
    │
    ▼ (chỉ chạy khi push vào main & Job 1 PASS)
 [Job 2: Build, Push & Deploy Backend]
@@ -168,4 +174,9 @@ Push / PR (main)
   1. Xác định commit/image ổn định gần nhất thông qua tag bất biến `<user>/datsan-be:<previous_github_sha>` trên Docker Hub.
   2. Retag `<previous_github_sha>` thành `latest` (hoặc chọn trực tiếp image SHA cũ trong Render Dashboard) và kích hoạt lại `RENDER_DEPLOY_HOOK` (hoặc `Rollback` trực tiếp trên Render).
   3. Kiểm tra `GET /api/v1/health` trả `200 UP` và chạy smoke test (Postman/Newman) trên các luồng cốt lõi.
-  4. **Lưu ý DB migration:** Mọi migration (`V001..V005`) đều thiết kế theo nguyên tắc **expand-and-contract** (chỉ thêm cột nullable / thêm index, không xóa cột đang dùng) để bản code cũ vẫn chạy an toàn ngay khi rollback mà không cần hạ cấp schema.
+  4. **Lưu ý DB migration:** Mọi migration (`V001..V006`) đều thiết kế theo nguyên tắc **expand-and-contract** (chỉ thêm cột nullable / thêm index, không xóa cột đang dùng) để bản code cũ vẫn chạy an toàn ngay khi rollback mà không cần hạ cấp schema.
+
+### 3.4. Vận hành đa dịch vụ (Multi-service: `Backend` + `CvService`)
+- **`CvService/`** (FastAPI + `u2netp` ONNX + `SiameseDamageNet` ONNX) được đóng gói và triển khai độc lập qua `CvService/Dockerfile` (image `python:3.12-slim`, chạy dưới tài khoản **non-root `appuser`**, không mang theo PyTorch lúc runtime để tối ưu dung lượng và RAM).
+- **Health probe độc lập:** `GET /health` trên `CvService` (`:8001`) trả trạng thái sẵn sàng của model (`siameseModelLoaded`, `rembgModel: "u2netp"`), tách biệt hoàn toàn với `GET /api/v1/health` của `Backend`.
+- **Cơ chế Graceful Degradation (không downtime khi bảo trì `CvService`):** Khi `Backend` chạy ở chế độ `APP_AI_PROVIDER=hybrid`, mọi sự cố mạng, timeout (`5s`), bảo trì/tắt `CvService` hoặc ảnh mờ (`confidence < 0.75`) đều được `HybridAiProviderClient` ghi log cảnh báo rõ lý do (`low_confidence` / `cv_unavailable`) và tự động chuyển sang provider dự phòng (`Gemini` hoặc `Stub`), giúp tính năng đánh giá hư hại vẫn phục vụ liên tục `200 OK`.

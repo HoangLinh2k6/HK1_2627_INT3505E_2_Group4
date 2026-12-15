@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>UserController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">UserController.java</span></div><h1>UserController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.auth.AuthController.Data;
+import group4.backend.soa.auth.AuthUser;
+import group4.backend.soa.entity.User;
+import group4.backend.soa.service.UserService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(&quot;/users/me&quot;)
+@RequiredArgsConstructor
+public class UserController {
+    private final UserService userService;
+    private final AccessRules access;
+
+    @GetMapping
+    public Data&lt;AuthUser&gt; getCurrentUser() {
+<span class="fc" id="L24">        return new Data&lt;&gt;(AuthUser.from(userService.getUserById(access.userId())));</span>
+    }
+
+    @PutMapping
+    public Data&lt;AuthUser&gt; updateCurrentUser(@Valid @RequestBody Profile input) {
+<span class="nc" id="L29">        User user = new User();</span>
+<span class="nc" id="L30">        user.setFullName(input.fullName().strip());</span>
+<span class="nc" id="L31">        user.setPhone(input.phone());</span>
+<span class="nc" id="L32">        return new Data&lt;&gt;(AuthUser.from(userService.updateUser(access.userId(), user)));</span>
+    }
+
+<span class="nc" id="L35">    public record Profile(</span>
+            @NotBlank(message = &quot;Full name is required.&quot;)
+            @Size(max = 255, message = &quot;Full name must not exceed 255 characters.&quot;)
+            String fullName,
+            @NotBlank(message = &quot;Phone number is required.&quot;)
+            @Pattern(regexp = &quot;0[0-9]{9}&quot;, message = &quot;Phone number must be 10 digits starting with 0 (e.g. 0901234567).&quot;)
+            String phone) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

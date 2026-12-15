@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VenueController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">VenueController.java</span></div><h1>VenueController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.UserService;
+import group4.backend.soa.service.VenueService;
+import group4.backend.soa.service.VenueSearch;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.enums.VenueStatus;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+
+@RestController
+@RequestMapping(&quot;/venues&quot;)
+@RequiredArgsConstructor
+public class VenueController {
+    private final VenueService venueService;
+    private final UserService userService;
+    private final AccessRules access;
+
+    @GetMapping
+    public ResponseEntity&lt;Page&lt;Venue&gt;&gt; getVenues(
+            @ModelAttribute VenueSearch.Filters filters,
+            @PageableDefault(
+                page = Validators.DEFAULT_PAGE,
+                size = Validators.DEFAULT_PAGE_SIZE
+            ) Pageable pageable) {
+<span class="nc" id="L33">        return ResponseEntity.ok(venueService.getVenues(filters, pageable));</span>
+    }
+
+    @GetMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Venue&gt; getVenueById(@PathVariable Long id) {
+<span class="nc" id="L38">        Venue venue = venueService.getVenueById(id);</span>
+<span class="nc" id="L39">        access.requireVisible(venue);</span>
+<span class="nc" id="L40">        return ResponseEntity.ok(venue);</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;Venue&gt; createVenue(@RequestBody Venue venue) {
+<span class="fc" id="L45">        Validators.validateVenue(venue);</span>
+<span class="fc" id="L46">        venue.setId(null);</span>
+<span class="fc" id="L47">        venue.setName(venue.getName().strip());</span>
+<span class="fc" id="L48">        venue.setOwner(userService.getUserById(access.userId()));</span>
+<span class="pc bpc" id="L49" title="1 of 2 branches missed.">        if (venue.getStatus() == null) {</span>
+<span class="fc" id="L50">            venue.setStatus(VenueStatus.ACTIVE);</span>
+        }
+<span class="pc bpc" id="L52" title="1 of 2 branches missed.">        if (venue.getImageKey() != null) {</span>
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">            venue.setImageKey(venue.getImageKey().isBlank() ? null : venue.getImageKey().strip());</span>
+        }
+<span class="pc bpc" id="L55" title="1 of 2 branches missed.">        if (venue.getCancellationPolicy() != null) {</span>
+<span class="nc bnc" id="L56" title="All 2 branches missed.">            venue.setCancellationPolicy(venue.getCancellationPolicy().isBlank() ? null : venue.getCancellationPolicy().strip());</span>
+        }
+<span class="fc" id="L58">        return ResponseEntity.status(HttpStatus.CREATED).body(venueService.createVenue(venue));</span>
+    }
+
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Venue&gt; updateVenue(@PathVariable Long id, @RequestBody Venue venue) {
+<span class="nc" id="L63">        access.requireOwner(venueService.getVenueById(id));</span>
+<span class="nc" id="L64">        Validators.validateVenue(venue);</span>
+<span class="nc" id="L65">        venue.setName(venue.getName().strip());</span>
+<span class="nc" id="L66">        return ResponseEntity.ok(venueService.updateVenue(id, venue));</span>
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Void&gt; deleteVenue(@PathVariable Long id) {
+<span class="nc" id="L71">        access.requireOwner(venueService.getVenueById(id));</span>
+<span class="nc" id="L72">        venueService.deleteVenue(id);</span>
+<span class="nc" id="L73">        return ResponseEntity.noContent().build();</span>
+    }
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

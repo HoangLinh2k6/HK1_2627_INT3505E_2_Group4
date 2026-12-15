@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CvDamageClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.client</a> &gt; <span class="el_source">CvDamageClient.java</span></div><h1>CvDamageClient.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.client;
+
+import group4.backend.soa.ai.config.AiProperties;
+import group4.backend.soa.ai.dto.DamageAssessmentAiResult;
+import group4.backend.soa.error.AiServiceException;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
+public class CvDamageClient {
+    public static final String DEFAULT_MODEL_NAME = &quot;cv-u2net-siamese-v1&quot;;
+    private static final String API_KEY_HEADER = &quot;X-Internal-Api-Key&quot;;
+    private static final String ASSESS_PATH = &quot;/internal/v1/damage-assess&quot;;
+<span class="fc" id="L26">    private static final Logger log = LoggerFactory.getLogger(CvDamageClient.class);</span>
+
+    private final AiProperties.Cv cvProperties;
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+
+    public CvDamageClient(AiProperties.Cv cvProperties, ObjectMapper objectMapper) {
+<span class="fc" id="L33">        this(cvProperties, createRestClient(cvProperties.getTimeoutSeconds()), objectMapper);</span>
+<span class="fc" id="L34">    }</span>
+
+<span class="fc" id="L36">    public CvDamageClient(AiProperties.Cv cvProperties, RestClient restClient, ObjectMapper objectMapper) {</span>
+<span class="fc" id="L37">        this.cvProperties = cvProperties;</span>
+<span class="fc" id="L38">        this.restClient = restClient;</span>
+<span class="fc" id="L39">        this.objectMapper = objectMapper;</span>
+<span class="fc" id="L40">    }</span>
+
+    public DamageAssessmentAiResult assessDamage(
+            String equipmentName,
+            byte[] checkInOverview,
+            String checkInOverviewMime,
+            byte[] checkOutOverview,
+            String checkOutOverviewMime,
+            byte[] checkInDetail,
+            String checkInDetailMime,
+            byte[] checkOutDetail,
+            String checkOutDetailMime
+    ) {
+<span class="fc" id="L53">        String endpoint = buildEndpoint(cvProperties.getBaseUrl());</span>
+<span class="fc" id="L54">        Map&lt;String, Object&gt; body = new LinkedHashMap&lt;&gt;();</span>
+<span class="pc bpc" id="L55" title="2 of 4 branches missed.">        body.put(&quot;equipmentName&quot;, (equipmentName == null || equipmentName.isBlank()) ? &quot;Dụng cụ thể thao&quot; : equipmentName.trim());</span>
+<span class="fc" id="L56">        body.put(&quot;checkInOverview&quot;, imagePayload(checkInOverview, checkInOverviewMime));</span>
+<span class="fc" id="L57">        body.put(&quot;checkOutOverview&quot;, imagePayload(checkOutOverview, checkOutOverviewMime));</span>
+<span class="fc" id="L58">        body.put(&quot;checkInDetail&quot;, imagePayload(checkInDetail, checkInDetailMime));</span>
+<span class="fc" id="L59">        body.put(&quot;checkOutDetail&quot;, imagePayload(checkOutDetail, checkOutDetailMime));</span>
+
+<span class="fc" id="L61">        long startNanos = System.nanoTime();</span>
+        try {
+<span class="fc" id="L63">            RestClient.RequestBodySpec req = restClient.post()</span>
+<span class="fc" id="L64">                    .uri(endpoint)</span>
+<span class="fc" id="L65">                    .contentType(MediaType.APPLICATION_JSON);</span>
+
+<span class="fc" id="L67">            String apiKey = cvProperties.getApiKey();</span>
+<span class="pc bpc" id="L68" title="2 of 4 branches missed.">            if (apiKey != null &amp;&amp; !apiKey.isBlank()) {</span>
+<span class="fc" id="L69">                req = req.header(API_KEY_HEADER, apiKey.trim());</span>
+            }
+
+<span class="fc" id="L72">            String rawJson = req.body(body).retrieve().body(String.class);</span>
+<span class="fc" id="L73">            long latencyMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();</span>
+<span class="pc bpc" id="L74" title="2 of 4 branches missed.">            if (rawJson == null || rawJson.isBlank()) {</span>
+<span class="nc" id="L75">                throw AiServiceException.unprocessableEntity(&quot;CV_EMPTY_RESPONSE&quot;, &quot;CV service returned an empty response.&quot;);</span>
+            }
+<span class="fc" id="L77">            DamageAssessmentAiResult parsed = objectMapper.readValue(rawJson, DamageAssessmentAiResult.class);</span>
+<span class="pc bpc" id="L78" title="2 of 4 branches missed.">            String modelName = (parsed.modelName() == null || parsed.modelName().isBlank())</span>
+<span class="nc" id="L79">                    ? DEFAULT_MODEL_NAME</span>
+<span class="fc" id="L80">                    : parsed.modelName().trim();</span>
+<span class="fc" id="L81">            log.info(&quot;CV damage assessment succeeded: model={}, score={}, confidence={}, latencyMs={}&quot;,</span>
+<span class="fc" id="L82">                    modelName, parsed.damageScore(), parsed.confidence(), latencyMs);</span>
+<span class="fc" id="L83">            return new DamageAssessmentAiResult(</span>
+<span class="fc" id="L84">                    parsed.conditionStatus(),</span>
+<span class="fc" id="L85">                    parsed.damageScore(),</span>
+<span class="fc" id="L86">                    parsed.confidence(),</span>
+<span class="fc" id="L87">                    parsed.findings(),</span>
+<span class="fc" id="L88">                    parsed.recommendation(),</span>
+                    modelName
+            );
+<span class="nc" id="L91">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L92">            throw AiServiceException.unprocessableEntity(</span>
+                    &quot;CV_INVALID_RESPONSE&quot;,
+                    &quot;CV service returned malformed JSON for DamageAssessmentAiResult.&quot;
+            );
+<span class="nc" id="L96">        } catch (RestClientResponseException ex) {</span>
+<span class="nc" id="L97">            throw AiServiceException.serviceUnavailable(</span>
+                    &quot;CV_SERVICE_ERROR&quot;,
+<span class="nc" id="L99">                    &quot;CV service returned HTTP status &quot; + ex.getStatusCode().value() + &quot;.&quot;</span>
+            );
+<span class="nc" id="L101">        } catch (ResourceAccessException ex) {</span>
+<span class="nc" id="L102">            throw AiServiceException.serviceUnavailable(</span>
+                    &quot;CV_SERVICE_TIMEOUT&quot;,
+                    &quot;CV service could not be reached within the configured timeout.&quot;
+            );
+<span class="nc" id="L106">        } catch (RestClientException ex) {</span>
+<span class="nc" id="L107">            throw AiServiceException.serviceUnavailable(</span>
+                    &quot;CV_SERVICE_UNAVAILABLE&quot;,
+                    &quot;CV service request failed unexpectedly.&quot;
+            );
+        }
+    }
+
+    private static Map&lt;String, Object&gt; imagePayload(byte[] bytes, String mimeType) {
+<span class="pc bpc" id="L115" title="1 of 2 branches missed.">        byte[] safeBytes = bytes != null ? bytes : new byte[0];</span>
+<span class="pc bpc" id="L116" title="2 of 4 branches missed.">        String resolvedMime = (mimeType == null || mimeType.isBlank()) ? &quot;image/jpeg&quot; : mimeType.trim();</span>
+<span class="fc" id="L117">        Map&lt;String, Object&gt; payload = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L118">        payload.put(&quot;dataBase64&quot;, Base64.getEncoder().encodeToString(safeBytes));</span>
+<span class="fc" id="L119">        payload.put(&quot;mimeType&quot;, resolvedMime);</span>
+<span class="fc" id="L120">        return payload;</span>
+    }
+
+    private static String buildEndpoint(String baseUrl) {
+<span class="pc bpc" id="L124" title="2 of 4 branches missed.">        String normalized = (baseUrl == null || baseUrl.isBlank()) ? &quot;http://127.0.0.1:8001&quot; : baseUrl.trim();</span>
+<span class="pc bpc" id="L125" title="1 of 2 branches missed.">        while (normalized.endsWith(&quot;/&quot;)) {</span>
+<span class="nc" id="L126">            normalized = normalized.substring(0, normalized.length() - 1);</span>
+        }
+<span class="fc" id="L128">        return normalized + ASSESS_PATH;</span>
+    }
+
+    private static RestClient createRestClient(int timeoutSeconds) {
+<span class="fc" id="L132">        int safeTimeout = Math.max(1, timeoutSeconds);</span>
+<span class="fc" id="L133">        Duration timeout = Duration.ofSeconds(safeTimeout);</span>
+<span class="fc" id="L134">        HttpClient httpClient = HttpClient.newBuilder()</span>
+<span class="fc" id="L135">                .version(HttpClient.Version.HTTP_1_1)</span>
+<span class="fc" id="L136">                .connectTimeout(timeout)</span>
+<span class="fc" id="L137">                .build();</span>
+<span class="fc" id="L138">        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);</span>
+<span class="fc" id="L139">        requestFactory.setReadTimeout(timeout);</span>
+<span class="fc" id="L140">        return RestClient.builder().requestFactory(requestFactory).build();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

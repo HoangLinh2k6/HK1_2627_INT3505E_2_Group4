@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VoiceSearchService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.service</a> &gt; <span class="el_source">VoiceSearchService.java</span></div><h1>VoiceSearchService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.service;
+
+import group4.backend.soa.ai.client.AiProviderClient;
+import group4.backend.soa.ai.dto.VoiceSearchAiResult;
+import group4.backend.soa.ai.dto.VoiceSearchResponse;
+import group4.backend.soa.entity.SportType;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.SportTypeRepository;
+import java.io.IOException;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+@Service
+@RequiredArgsConstructor
+public class VoiceSearchService {
+    public static final long MAX_AUDIO_BYTES = 5L * 1024 * 1024;
+<span class="fc" id="L28">    public static final Set&lt;String&gt; ALLOWED_AUDIO_MIME_TYPES = Set.of(</span>
+            &quot;audio/webm&quot;,
+            &quot;audio/wav&quot;,
+            &quot;audio/x-wav&quot;,
+            &quot;audio/mpeg&quot;,
+            &quot;audio/mp3&quot;,
+            &quot;audio/ogg&quot;,
+            &quot;audio/mp4&quot;,
+            &quot;audio/m4a&quot;,
+            &quot;audio/aac&quot;
+    );
+
+    private final SportTypeRepository sportTypeRepository;
+    private final AiProviderClient aiProviderClient;
+
+    @Transactional(readOnly = true)
+    public VoiceSearchResponse searchByVoice(MultipartFile audio) {
+<span class="pc bpc" id="L45" title="1 of 4 branches missed.">        if (audio == null || audio.isEmpty()) {</span>
+<span class="fc" id="L46">            throw ApiException.badRequest(</span>
+                    &quot;EMPTY_AUDIO_FILE&quot;,
+                    &quot;Audio file is required and must not be empty.&quot;,
+<span class="fc" id="L49">                    FieldError.of(&quot;audio&quot;, &quot;EMPTY_AUDIO_FILE&quot;, &quot;Audio file is required and must not be empty.&quot;)</span>
+            );
+        }
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        if (audio.getSize() &gt; MAX_AUDIO_BYTES) {</span>
+<span class="fc" id="L53">            String message = &quot;Audio file size (&quot; + audio.getSize() + &quot; bytes) exceeds the maximum allowed 5 MiB (5,242,880 bytes).&quot;;</span>
+<span class="fc" id="L54">            throw ApiException.badRequest(</span>
+                    &quot;AUDIO_FILE_TOO_LARGE&quot;,
+                    message,
+<span class="fc" id="L57">                    FieldError.of(&quot;audio&quot;, &quot;AUDIO_FILE_TOO_LARGE&quot;, message)</span>
+            );
+        }
+
+<span class="fc" id="L61">        String normalizedMime = normalizeMimeType(audio.getContentType());</span>
+<span class="pc bpc" id="L62" title="1 of 4 branches missed.">        if (normalizedMime == null || !ALLOWED_AUDIO_MIME_TYPES.contains(normalizedMime)) {</span>
+<span class="fc" id="L63">            String message = &quot;Unsupported audio MIME type '&quot; + audio.getContentType()</span>
+                    + &quot;'. Supported types: audio/webm, audio/wav, audio/x-wav, audio/mpeg, audio/mp3, audio/ogg, audio/mp4, audio/m4a, audio/aac.&quot;;
+<span class="fc" id="L65">            throw ApiException.badRequest(</span>
+                    &quot;UNSUPPORTED_AUDIO_TYPE&quot;,
+                    message,
+<span class="fc" id="L68">                    FieldError.of(&quot;audio&quot;, &quot;UNSUPPORTED_AUDIO_TYPE&quot;, message, audio.getContentType())</span>
+            );
+        }
+
+        byte[] audioBytes;
+        try {
+<span class="fc" id="L74">            audioBytes = audio.getBytes();</span>
+<span class="nc" id="L75">        } catch (IOException ex) {</span>
+<span class="nc" id="L76">            throw new ApiException(</span>
+                    HttpStatus.BAD_REQUEST,
+                    &quot;INVALID_AUDIO_DATA&quot;,
+                    &quot;Failed to read uploaded audio file.&quot;,
+<span class="nc" id="L80">                    List.of(FieldError.of(&quot;audio&quot;, &quot;INVALID_AUDIO_DATA&quot;, &quot;Audio file could not be read.&quot;)),</span>
+                    ex
+            );
+<span class="fc" id="L83">        }</span>
+<span class="pc bpc" id="L84" title="1 of 2 branches missed.">        if (audioBytes.length == 0) {</span>
+<span class="nc" id="L85">            throw ApiException.badRequest(</span>
+                    &quot;EMPTY_AUDIO_FILE&quot;,
+                    &quot;Audio file is required and must not be empty.&quot;,
+<span class="nc" id="L88">                    FieldError.of(&quot;audio&quot;, &quot;EMPTY_AUDIO_FILE&quot;, &quot;Audio file is required and must not be empty.&quot;)</span>
+            );
+        }
+
+<span class="fc" id="L92">        List&lt;SportType&gt; activeSports = sportTypeRepository.findAll();</span>
+<span class="fc" id="L93">        Map&lt;Long, SportType&gt; sportsById = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L94">        Map&lt;String, SportType&gt; sportsByCode = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L95">        List&lt;Map&lt;String, Object&gt;&gt; catalog = new ArrayList&lt;&gt;();</span>
+
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        for (SportType sport : activeSports) {</span>
+<span class="fc" id="L98">            String code = toSportCode(sport.getName());</span>
+<span class="fc" id="L99">            sportsById.put(sport.getId(), sport);</span>
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">            if (!code.isBlank()) {</span>
+<span class="fc" id="L101">                sportsByCode.putIfAbsent(code, sport);</span>
+            }
+<span class="fc" id="L103">            Map&lt;String, Object&gt; item = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L104">            item.put(&quot;id&quot;, sport.getId());</span>
+<span class="fc" id="L105">            item.put(&quot;code&quot;, code);</span>
+<span class="fc" id="L106">            item.put(&quot;name&quot;, sport.getName());</span>
+<span class="fc" id="L107">            catalog.add(item);</span>
+<span class="fc" id="L108">        }</span>
+
+<span class="fc" id="L110">        VoiceSearchAiResult aiResult = aiProviderClient.extractSearchFilters(audioBytes, normalizedMime, catalog);</span>
+<span class="fc" id="L111">        return sanitize(aiResult, sportsById, sportsByCode);</span>
+    }
+
+    private VoiceSearchResponse sanitize(
+            VoiceSearchAiResult aiResult,
+            Map&lt;Long, SportType&gt; sportsById,
+            Map&lt;String, SportType&gt; sportsByCode
+    ) {
+<span class="fc" id="L119">        List&lt;String&gt; warnings = new ArrayList&lt;&gt;();</span>
+<span class="pc bpc" id="L120" title="2 of 4 branches missed.">        if (aiResult != null &amp;&amp; aiResult.warnings() != null) {</span>
+<span class="fc" id="L121">            aiResult.warnings().stream()</span>
+<span class="pc bnc" id="L122" title="All 4 branches missed.">                    .filter(w -&gt; w != null &amp;&amp; !w.isBlank())</span>
+<span class="fc" id="L123">                    .map(String::trim)</span>
+<span class="fc" id="L124">                    .forEach(warnings::add);</span>
+        }
+
+<span class="pc bpc" id="L127" title="2 of 4 branches missed.">        String transcript = aiResult != null &amp;&amp; aiResult.transcript() != null ? aiResult.transcript().trim() : &quot;&quot;;</span>
+<span class="pc bpc" id="L128" title="1 of 2 branches missed.">        String district = cleanBlank(aiResult != null ? aiResult.district() : null);</span>
+
+<span class="pc bpc" id="L130" title="1 of 2 branches missed.">        Long resolvedSportId = aiResult != null ? aiResult.sportId() : null;</span>
+<span class="pc bpc" id="L131" title="1 of 2 branches missed.">        String resolvedSportCode = cleanBlank(aiResult != null ? aiResult.sportCode() : null);</span>
+
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        if (resolvedSportId != null) {</span>
+<span class="fc" id="L134">            SportType matched = sportsById.get(resolvedSportId);</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">            if (matched != null) {</span>
+<span class="fc" id="L136">                resolvedSportCode = toSportCode(matched.getName());</span>
+            } else {
+<span class="fc" id="L138">                warnings.add(&quot;Unrecognized sportId '&quot; + resolvedSportId + &quot;' was ignored.&quot;);</span>
+<span class="fc" id="L139">                resolvedSportId = null;</span>
+<span class="fc" id="L140">                resolvedSportCode = matchSportByCode(resolvedSportCode, sportsByCode, warnings);</span>
+<span class="pc bpc" id="L141" title="1 of 2 branches missed.">                if (resolvedSportCode != null) {</span>
+<span class="nc" id="L142">                    SportType byCode = sportsByCode.get(resolvedSportCode);</span>
+<span class="nc bnc" id="L143" title="All 2 branches missed.">                    if (byCode != null) {</span>
+<span class="nc" id="L144">                        resolvedSportId = byCode.getId();</span>
+                    }
+                }
+            }
+<span class="pc bnc" id="L148" title="All 2 branches missed.">        } else if (resolvedSportCode != null) {</span>
+<span class="nc" id="L149">            resolvedSportCode = matchSportByCode(resolvedSportCode, sportsByCode, warnings);</span>
+<span class="nc bnc" id="L150" title="All 2 branches missed.">            if (resolvedSportCode != null) {</span>
+<span class="nc" id="L151">                SportType byCode = sportsByCode.get(resolvedSportCode);</span>
+<span class="nc bnc" id="L152" title="All 2 branches missed.">                if (byCode != null) {</span>
+<span class="nc" id="L153">                    resolvedSportId = byCode.getId();</span>
+                }
+            }
+        }
+
+<span class="pc bpc" id="L158" title="1 of 2 branches missed.">        Long maxPricePerHour = aiResult != null ? aiResult.maxPricePerHour() : null;</span>
+<span class="pc bpc" id="L159" title="1 of 4 branches missed.">        if (maxPricePerHour != null &amp;&amp; maxPricePerHour &lt; 0) {</span>
+<span class="fc" id="L160">            warnings.add(&quot;Negative maxPricePerHour was ignored.&quot;);</span>
+<span class="fc" id="L161">            maxPricePerHour = null;</span>
+        }
+
+<span class="pc bpc" id="L164" title="1 of 2 branches missed.">        var targetDate = aiResult != null ? aiResult.targetDate() : null;</span>
+<span class="pc bpc" id="L165" title="1 of 2 branches missed.">        var startTime = aiResult != null ? aiResult.startTime() : null;</span>
+
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        String q = buildKeyword(district, resolvedSportId != null ? sportsById.get(resolvedSportId).getName() : null);</span>
+
+<span class="fc" id="L169">        VoiceSearchResponse.Filters filters = new VoiceSearchResponse.Filters(</span>
+                q,
+                district,
+                resolvedSportId,
+                resolvedSportId,
+                resolvedSportCode,
+                targetDate,
+                targetDate,
+                startTime,
+                startTime,
+                maxPricePerHour,
+                maxPricePerHour
+        );
+
+<span class="fc" id="L183">        return new VoiceSearchResponse(transcript, filters, List.copyOf(warnings));</span>
+    }
+
+    private static String matchSportByCode(
+            String rawCode,
+            Map&lt;String, SportType&gt; sportsByCode,
+            List&lt;String&gt; warnings
+    ) {
+<span class="pc bpc" id="L191" title="1 of 2 branches missed.">        if (rawCode == null) {</span>
+<span class="nc" id="L192">            return null;</span>
+        }
+<span class="fc" id="L194">        String normalizedCode = toSportCode(rawCode);</span>
+<span class="pc bpc" id="L195" title="1 of 2 branches missed.">        if (sportsByCode.containsKey(normalizedCode)) {</span>
+<span class="nc" id="L196">            return normalizedCode;</span>
+        }
+<span class="fc" id="L198">        warnings.add(&quot;Unrecognized sportCode '&quot; + rawCode + &quot;' was ignored.&quot;);</span>
+<span class="fc" id="L199">        return null;</span>
+    }
+
+    static String normalizeMimeType(String rawContentType) {
+<span class="pc bpc" id="L203" title="2 of 4 branches missed.">        if (rawContentType == null || rawContentType.isBlank()) {</span>
+<span class="nc" id="L204">            return null;</span>
+        }
+<span class="fc" id="L206">        int semicolon = rawContentType.indexOf(';');</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        String base = semicolon &gt;= 0 ? rawContentType.substring(0, semicolon) : rawContentType;</span>
+<span class="fc" id="L208">        String trimmed = base.trim().toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L209" title="1 of 2 branches missed.">        return trimmed.isEmpty() ? null : trimmed;</span>
+    }
+
+    static String toSportCode(String name) {
+<span class="pc bpc" id="L213" title="2 of 4 branches missed.">        if (name == null || name.isBlank()) {</span>
+<span class="nc" id="L214">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L216">        String normalized = Normalizer.normalize(name.trim(), Normalizer.Form.NFD)</span>
+<span class="fc" id="L217">                .replaceAll(&quot;\\p{M}&quot;, &quot;&quot;)</span>
+<span class="fc" id="L218">                .replace('đ', 'd')</span>
+<span class="fc" id="L219">                .replace('Đ', 'D')</span>
+<span class="fc" id="L220">                .toUpperCase(Locale.ROOT)</span>
+<span class="fc" id="L221">                .replaceAll(&quot;[^A-Z0-9]+&quot;, &quot;_&quot;)</span>
+<span class="fc" id="L222">                .replaceAll(&quot;^_+|_+$&quot;, &quot;&quot;);</span>
+<span class="fc" id="L223">        return normalized;</span>
+    }
+
+    private static String cleanBlank(String value) {
+<span class="pc bpc" id="L227" title="2 of 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L228">            return null;</span>
+        }
+<span class="fc" id="L230">        return value.trim();</span>
+    }
+
+    private static String buildKeyword(String district, String sportName) {
+<span class="pc bpc" id="L234" title="1 of 4 branches missed.">        if (district != null &amp;&amp; sportName != null) {</span>
+<span class="fc" id="L235">            return sportName + &quot; &quot; + district;</span>
+        }
+<span class="pc bpc" id="L237" title="1 of 2 branches missed.">        if (sportName != null) {</span>
+<span class="nc" id="L238">            return sportName;</span>
+        }
+<span class="fc" id="L240">        return district;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

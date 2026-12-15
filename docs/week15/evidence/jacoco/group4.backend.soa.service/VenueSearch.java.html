@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VenueSearch.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.service</a> &gt; <span class="el_source">VenueSearch.java</span></div><h1>VenueSearch.java</h1><pre class="source lang-java linenums">package group4.backend.soa.service;
+
+import group4.backend.soa.entity.Court;
+import group4.backend.soa.entity.Venue;
+import group4.backend.soa.enums.VenueStatus;
+import group4.backend.soa.error.ApiErrorResponse.FieldError;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.BookingRepository;
+import group4.backend.soa.repository.BookingRepository.OccupiedInterval;
+import group4.backend.soa.repository.CourtRepository;
+import group4.backend.soa.repository.VenueRepository;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import static group4.backend.soa.service.CourtSchedule.SLOT_MINUTES;
+import static java.util.stream.Collectors.groupingBy;
+
+@Service
+@RequiredArgsConstructor
+public class VenueSearch {
+    private final VenueRepository venues;
+    private final CourtRepository courts;
+    private final BookingRepository bookings;
+    private final CourtSchedule schedule;
+
+    @Transactional(readOnly = true)
+    public Page&lt;Venue&gt; search(Filters filters, int page, int size) {
+<span class="nc" id="L43">        var time = searchTime(filters);</span>
+<span class="nc" id="L44">        String keyword = keyword(filters.q());</span>
+<span class="nc" id="L45">        String city = normalized(filters.city());</span>
+<span class="nc" id="L46">        String district = normalized(filters.district());</span>
+<span class="nc" id="L47">        var order = Sort.by(&quot;id&quot;);</span>
+<span class="nc" id="L48">        var requestedPage = PageRequest.of(page, size, order);</span>
+<span class="nc bnc" id="L49" title="All 8 branches missed.">        if (time == null &amp;&amp; filters.sportTypeId() == null &amp;&amp; filters.teamSize() == null &amp;&amp; filters.maxPrice() == null) {</span>
+<span class="nc bnc" id="L50" title="All 2 branches missed.">            if (keyword == null) {</span>
+<span class="nc bnc" id="L51" title="All 4 branches missed.">                if (city != null &amp;&amp; district != null) {</span>
+<span class="nc" id="L52">                    return venues.findByCityAndDistrictAndStatus(city, district, VenueStatus.ACTIVE, requestedPage);</span>
+                }
+<span class="nc bnc" id="L54" title="All 2 branches missed.">                if (city != null) {</span>
+<span class="nc" id="L55">                    return venues.findByCityAndStatus(city, VenueStatus.ACTIVE, requestedPage);</span>
+                }
+<span class="nc bnc" id="L57" title="All 2 branches missed.">                if (district == null) {</span>
+<span class="nc" id="L58">                    return venues.findByStatus(VenueStatus.ACTIVE, requestedPage);</span>
+                }
+            }
+<span class="nc" id="L61">            return venues.searchCatalog(keyword, city, district, requestedPage);</span>
+        }
+
+<span class="nc" id="L64">        var now = schedule.now();</span>
+<span class="nc" id="L65">        var items = new ArrayList&lt;Venue&gt;(size);</span>
+<span class="nc" id="L66">        long total = 0;</span>
+        // Apply court-level criteria before venue pagination. Fetch courts and bookings once per batch.
+<span class="nc" id="L68">        for (int batch = 0; ; batch++) {</span>
+<span class="nc" id="L69">            var candidates = venues.searchCandidates(keyword, city, district, PageRequest.of(batch, 100, order));</span>
+<span class="nc bnc" id="L70" title="All 2 branches missed.">            if (candidates.isEmpty()) {</span>
+<span class="nc" id="L71">                break;</span>
+            }
+<span class="nc" id="L73">            var venueIds = candidates.stream().map(Venue::getId).toList();</span>
+<span class="nc" id="L74">            var candidatesCourts = courts.findSearchCourts(</span>
+<span class="nc" id="L75">                    venueIds, filters.sportTypeId(), filters.teamSize(), filters.maxPrice(), keyword);</span>
+<span class="nc" id="L76">            var matches = matchingVenues(candidatesCourts, time, now, filters.maxPrice());</span>
+<span class="nc bnc" id="L77" title="All 2 branches missed.">            for (var venue : candidates) {</span>
+<span class="nc bnc" id="L78" title="All 2 branches missed.">                if (matches.contains(venue.getId())) {</span>
+<span class="nc bnc" id="L79" title="All 4 branches missed.">                    if (total &gt;= requestedPage.getOffset() &amp;&amp; items.size() &lt; size) {</span>
+<span class="nc" id="L80">                        items.add(venue);</span>
+                    }
+<span class="nc" id="L82">                    total++;</span>
+                }
+<span class="nc" id="L84">            }</span>
+<span class="nc bnc" id="L85" title="All 2 branches missed.">            if (!candidates.hasNext()) {</span>
+<span class="nc" id="L86">                break;</span>
+            }
+        }
+<span class="nc" id="L89">        return new PageImpl&lt;&gt;(items, requestedPage, total);</span>
+    }
+
+    public void checkFilters(Filters filters) {
+<span class="nc" id="L93">        var errors = new ArrayList&lt;FieldError&gt;();</span>
+<span class="nc bnc" id="L94" title="All 4 branches missed.">        if (filters.sportTypeId() != null &amp;&amp; filters.sportTypeId() &lt;= 0) {</span>
+<span class="nc" id="L95">            errors.add(FieldError.of(&quot;sportTypeId&quot;, &quot;Positive&quot;, &quot;sportTypeId must be a positive integer.&quot;, filters.sportTypeId()));</span>
+        }
+<span class="nc bnc" id="L97" title="All 6 branches missed.">        if (filters.teamSize() != null &amp;&amp; (filters.teamSize() &lt;= 0 || filters.teamSize() &gt; 50)) {</span>
+<span class="nc" id="L98">            errors.add(FieldError.of(&quot;teamSize&quot;, &quot;Range&quot;, &quot;teamSize must be between 1 and 50.&quot;, filters.teamSize()));</span>
+        }
+<span class="nc bnc" id="L100" title="All 4 branches missed.">        if (filters.maxPrice() != null &amp;&amp; filters.maxPrice().signum() &lt; 0) {</span>
+<span class="nc" id="L101">            errors.add(FieldError.of(&quot;maxPrice&quot;, &quot;Min&quot;, &quot;maxPrice must be greater than or equal to 0 VND.&quot;, filters.maxPrice()));</span>
+        }
+<span class="nc bnc" id="L103" title="All 2 branches missed.">        if (!errors.isEmpty()) {</span>
+<span class="nc" id="L104">            throw ApiException.badRequest(&quot;INVALID_SEARCH_FILTERS&quot;,</span>
+<span class="nc bnc" id="L105" title="All 2 branches missed.">                    errors.size() == 1 ? errors.getFirst().message()</span>
+<span class="nc" id="L106">                            : &quot;Invalid venue search parameters for &quot; + errors.size() + &quot; field(s).&quot;,</span>
+                    errors);
+        }
+<span class="nc" id="L109">    }</span>
+
+    private Set&lt;Long&gt; matchingVenues(List&lt;Court&gt; candidates, SearchTime time, LocalDateTime now, BigDecimal maxPrice) {
+<span class="nc" id="L112">        var matches = new HashSet&lt;Long&gt;();</span>
+<span class="nc bnc" id="L113" title="All 4 branches missed.">        if (time == null || candidates.isEmpty()) {</span>
+<span class="nc" id="L114">            candidates.forEach(court -&gt; matches.add(court.getVenue().getId()));</span>
+<span class="nc" id="L115">            return matches;</span>
+        }
+<span class="nc" id="L117">        var intervals = bookings.findOccupied(candidates.stream().map(Court::getId).toList(), time.start(), time.end(), now)</span>
+<span class="nc" id="L118">                .stream().collect(groupingBy(OccupiedInterval::getCourtId));</span>
+<span class="nc bnc" id="L119" title="All 2 branches missed.">        for (var court : candidates) {</span>
+<span class="nc" id="L120">            var venueId = court.getVenue().getId();</span>
+<span class="nc bnc" id="L121" title="All 4 branches missed.">            if (!matches.contains(venueId) &amp;&amp; matchesTime(court, time, now, maxPrice,</span>
+<span class="nc" id="L122">                    intervals.getOrDefault(court.getId(), List.of()))) {</span>
+<span class="nc" id="L123">                matches.add(venueId);</span>
+            }
+<span class="nc" id="L125">        }</span>
+<span class="nc" id="L126">        return matches;</span>
+    }
+
+    private boolean matchesTime(Court court, SearchTime time, LocalDateTime now, BigDecimal cap, List&lt;OccupiedInterval&gt; occupied) {
+<span class="nc bnc" id="L130" title="All 2 branches missed.">        if (time.exact()) {</span>
+<span class="nc bnc" id="L131" title="All 2 branches missed.">            if (!CourtSchedule.canBook(court, time.start(), time.end(), now)</span>
+<span class="nc bnc" id="L132" title="All 2 branches missed.">                    || CourtSchedule.overlaps(occupied, time.start(), time.end())) {</span>
+<span class="nc" id="L133">                return false;</span>
+            }
+<span class="nc bnc" id="L135" title="All 2 branches missed.">            for (var slot = time.start(); slot.isBefore(time.end()); slot = slot.plusMinutes(SLOT_MINUTES)) {</span>
+<span class="nc bnc" id="L136" title="All 2 branches missed.">                if (!withinBudget(court, slot, cap)) {</span>
+<span class="nc" id="L137">                    return false;</span>
+                }
+            }
+<span class="nc" id="L140">            return true;</span>
+        }
+
+<span class="nc" id="L143">        var hours = CourtSchedule.hours(court, time.start().toLocalDate());</span>
+<span class="nc bnc" id="L144" title="All 2 branches missed.">        for (var slot = hours.open(); !slot.plusMinutes(SLOT_MINUTES).isAfter(hours.close());</span>
+<span class="nc" id="L145">                slot = slot.plusMinutes(SLOT_MINUTES)) {</span>
+<span class="nc" id="L146">            var end = slot.plusMinutes(SLOT_MINUTES);</span>
+<span class="nc bnc" id="L147" title="All 4 branches missed.">            if (!slot.isBefore(time.start()) &amp;&amp; !end.isAfter(time.end())</span>
+<span class="nc bnc" id="L148" title="All 2 branches missed.">                    &amp;&amp; CourtSchedule.canBook(court, slot, end, now)</span>
+<span class="nc bnc" id="L149" title="All 4 branches missed.">                    &amp;&amp; withinBudget(court, slot, cap) &amp;&amp; !CourtSchedule.overlaps(occupied, slot, end)) {</span>
+<span class="nc" id="L150">                return true;</span>
+            }
+        }
+<span class="nc" id="L153">        return false;</span>
+    }
+
+    private static boolean withinBudget(Court court, LocalDateTime slot, BigDecimal cap) {
+<span class="nc bnc" id="L157" title="All 4 branches missed.">        return cap == null || CourtSchedule.hourlyRate(court, slot).compareTo(cap) &lt;= 0;</span>
+    }
+
+    private static SearchTime searchTime(Filters filters) {
+<span class="nc bnc" id="L161" title="All 4 branches missed.">        if (filters.start() != null || filters.end() != null) {</span>
+<span class="nc bnc" id="L162" title="All 6 branches missed.">            if (filters.start() == null || filters.end() == null || filters.date() != null</span>
+<span class="nc bnc" id="L163" title="All 4 branches missed.">                    || filters.from() != null || filters.to() != null) {</span>
+<span class="nc" id="L164">                throw ApiException.badRequest(&quot;INVALID_SEARCH_FILTERS&quot;,</span>
+                        &quot;Provide both 'start' and 'end' for an exact interval, or use 'date' with optional 'from' and 'to' — do not mix both styles.&quot;);
+            }
+<span class="nc" id="L167">            var start = CourtSchedule.parseTime(&quot;start&quot;, filters.start());</span>
+<span class="nc" id="L168">            var end = CourtSchedule.parseTime(&quot;end&quot;, filters.end());</span>
+<span class="nc" id="L169">            CourtSchedule.validateInterval(start, end);</span>
+<span class="nc" id="L170">            return new SearchTime(start, end, true);</span>
+        }
+<span class="nc bnc" id="L172" title="All 2 branches missed.">        if (filters.date() == null) {</span>
+<span class="nc bnc" id="L173" title="All 4 branches missed.">            if (filters.from() != null || filters.to() != null) {</span>
+<span class="nc" id="L174">                throw ApiException.badRequest(&quot;INVALID_SEARCH_FILTERS&quot;,</span>
+                        &quot;Query parameters 'from' and 'to' require a 'date' parameter (YYYY-MM-DD).&quot;,
+<span class="nc" id="L176">                        FieldError.of(&quot;date&quot;, &quot;REQUIRED&quot;, &quot;date is required when 'from' or 'to' is provided.&quot;));</span>
+            }
+<span class="nc" id="L178">            return null;</span>
+        }
+<span class="nc bnc" id="L180" title="All 2 branches missed.">        var start = filters.date().atTime(filters.from() == null ? LocalTime.MIN : filters.from());</span>
+<span class="nc bnc" id="L181" title="All 2 branches missed.">        var end = filters.date().atTime(filters.to() == null ? LocalTime.MAX : filters.to());</span>
+<span class="nc bnc" id="L182" title="All 2 branches missed.">        if (!end.isAfter(start)) {</span>
+<span class="nc" id="L183">            String message = &quot;'to' (&quot; + filters.to() + &quot;) must be strictly after 'from' (&quot; + filters.from() + &quot;).&quot;;</span>
+<span class="nc" id="L184">            throw ApiException.badRequest(&quot;INVALID_SEARCH_FILTERS&quot;, message,</span>
+<span class="nc bnc" id="L185" title="All 2 branches missed.">                    FieldError.of(&quot;to&quot;, &quot;INVALID_TIME_RANGE&quot;, message, filters.to() == null ? null : filters.to().toString()));</span>
+        }
+<span class="nc" id="L187">        return new SearchTime(start, end, false);</span>
+    }
+
+    private static String normalized(String value) {
+<span class="nc bnc" id="L191" title="All 4 branches missed.">        return value == null || value.isBlank() ? null : value.trim().toLowerCase(Locale.ROOT);</span>
+    }
+
+    private static String keyword(String value) {
+<span class="nc" id="L195">        String normalized = normalized(value);</span>
+<span class="nc bnc" id="L196" title="All 2 branches missed.">        return normalized == null ? null : &quot;%&quot; + normalized.replace(&quot;!&quot;, &quot;!!&quot;).replace(&quot;%&quot;, &quot;!%&quot;).replace(&quot;_&quot;, &quot;!_&quot;) + &quot;%&quot;;</span>
+    }
+
+<span class="nc" id="L199">    private record SearchTime(LocalDateTime start, LocalDateTime end, boolean exact) {}</span>
+
+<span class="nc" id="L201">    public record Filters(String q, String city, String district, Long sportTypeId, Integer teamSize,</span>
+                          BigDecimal maxPrice, String start, String end,
+                          @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                          @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime from,
+                          @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime to) {}
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

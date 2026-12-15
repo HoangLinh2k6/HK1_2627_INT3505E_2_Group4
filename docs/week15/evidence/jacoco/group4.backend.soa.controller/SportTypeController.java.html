@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SportTypeController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.controller</a> &gt; <span class="el_source">SportTypeController.java</span></div><h1>SportTypeController.java</h1><pre class="source lang-java linenums">package group4.backend.soa.controller;
+
+import group4.backend.soa.error.Validators;
+import group4.backend.soa.service.SportTypeService;
+import group4.backend.soa.entity.SportType;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import java.util.List;
+
+
+@RestController
+@RequestMapping(&quot;/sport-types&quot;)
+@RequiredArgsConstructor
+public class SportTypeController {
+    private final SportTypeService sportTypeService;
+
+    @GetMapping
+    public ResponseEntity&lt;List&lt;SportType&gt;&gt; getAll() {
+<span class="nc" id="L21">        return ResponseEntity.ok(sportTypeService.getAllSportTypes());</span>
+    }
+
+    @PostMapping
+    public ResponseEntity&lt;SportType&gt; create(@RequestBody SportType sportType) {
+<span class="nc" id="L26">        Validators.validateSportType(sportType);</span>
+<span class="nc" id="L27">        sportType.setName(sportType.getName().strip());</span>
+<span class="nc" id="L28">        return ResponseEntity.status(HttpStatus.CREATED).body(sportTypeService.createSportType(sportType));</span>
+    }
+
+    @PutMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;SportType&gt; update(@PathVariable Long id, @RequestBody SportType sportType) {
+<span class="nc" id="L33">        Validators.validateSportType(sportType);</span>
+<span class="nc" id="L34">        sportType.setName(sportType.getName().strip());</span>
+<span class="nc" id="L35">        return ResponseEntity.ok(sportTypeService.updateSportType(id, sportType));</span>
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    public ResponseEntity&lt;Void&gt; delete(@PathVariable Long id) {
+<span class="nc" id="L40">        sportTypeService.deleteSportType(id);</span>
+<span class="nc" id="L41">        return ResponseEntity.noContent().build();</span>
+    }
+
+    
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

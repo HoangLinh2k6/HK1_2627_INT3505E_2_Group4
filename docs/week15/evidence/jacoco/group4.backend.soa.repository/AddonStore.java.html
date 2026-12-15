@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AddonStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.repository</a> &gt; <span class="el_source">AddonStore.java</span></div><h1>AddonStore.java</h1><pre class="source lang-java linenums">package group4.backend.soa.repository;
+
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.dto.AddonModels;
+import group4.backend.soa.entity.AddonOrder;
+import group4.backend.soa.entity.Booking;
+import group4.backend.soa.entity.EquipmentAsset;
+import group4.backend.soa.entity.EquipmentRental;
+import group4.backend.soa.entity.RentalPhoto;
+import group4.backend.soa.entity.VenueAddon;
+import group4.backend.soa.enums.EquipmentAssetState;
+import group4.backend.soa.enums.RentalPhotoAngle;
+import group4.backend.soa.enums.RentalPhotoPhase;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@RequiredArgsConstructor
+public class AddonStore {
+    private static final String ACTIVE_BOOKING = &quot;&quot;&quot;
+            (b.endTime &gt; :now and (b.status = group4.backend.soa.enums.BookingStatus.CONFIRMED
+               or (b.status = group4.backend.soa.enums.BookingStatus.PENDING and b.startTime &gt; :now
+                   and (b.expiresAt is null or b.expiresAt &gt; :now))))
+            &quot;&quot;&quot;;
+    private final EntityManager entities;
+
+    public &lt;T&gt; T require(Class&lt;T&gt; type, Long id, String resource) {
+<span class="nc" id="L36">        var entity = entities.find(type, id);</span>
+<span class="nc bnc" id="L37" title="All 2 branches missed.">        if (entity == null) {</span>
+<span class="nc" id="L38">            throw AccessRules.notFound(resource, id);</span>
+        }
+<span class="nc" id="L40">        return entity;</span>
+    }
+
+    public &lt;T&gt; T insert(T value) {
+<span class="nc" id="L44">        entities.persist(value);</span>
+<span class="nc" id="L45">        return value;</span>
+    }
+
+    public List&lt;VenueAddon&gt; catalog(Long venueId, boolean owner) {
+<span class="nc" id="L49">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select a from VenueAddon a where a.venue.id = :venueId and (:owner = true or a.active = true)
+                order by a.id
+<span class="nc" id="L52">                &quot;&quot;&quot;, VenueAddon.class).setParameter(&quot;venueId&quot;, venueId).setParameter(&quot;owner&quot;, owner).getResultList();</span>
+    }
+
+    public Map&lt;Long, Long&gt; reservedStock(Collection&lt;Long&gt; addonIds, LocalDateTime now) {
+<span class="nc bnc" id="L56" title="All 2 branches missed.">        if (addonIds.isEmpty()) {</span>
+<span class="nc" id="L57">            return Map.of();</span>
+        }
+<span class="nc" id="L59">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select o.addon.id as addonId, sum(o.quantity) as quantity from AddonOrder o join o.booking b
+                where o.addon.id in :addonIds and o.cancelledAt is null and o.deliveredAt is null and
+                &quot;&quot;&quot; + ACTIVE_BOOKING + &quot; group by o.addon.id&quot;, Tuple.class)
+<span class="nc" id="L63">                .setParameter(&quot;addonIds&quot;, addonIds).setParameter(&quot;now&quot;, now).getResultList().stream()</span>
+<span class="nc" id="L64">                .collect(Collectors.toMap(row -&gt; row.get(&quot;addonId&quot;, Long.class), row -&gt; row.get(&quot;quantity&quot;, Long.class)));</span>
+    }
+
+    public List&lt;EquipmentAsset&gt; assets(Long addonId) {
+<span class="nc" id="L68">        return entities.createQuery(&quot;select a from EquipmentAsset a where a.addon.id = :id order by a.id&quot;,</span>
+<span class="nc" id="L69">                EquipmentAsset.class).setParameter(&quot;id&quot;, addonId).getResultList();</span>
+    }
+
+    public boolean assetCodeExists(Long venueId, String code) {
+<span class="nc" id="L73">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select count(a) &gt; 0 from EquipmentAsset a where a.venue.id = :venueId and a.code = :code
+<span class="nc" id="L75">                &quot;&quot;&quot;, Boolean.class).setParameter(&quot;venueId&quot;, venueId).setParameter(&quot;code&quot;, code).getSingleResult();</span>
+    }
+
+    public List&lt;EquipmentAsset&gt; availableAssets(Long addonId, Booking booking, LocalDateTime now, int quantity) {
+<span class="nc" id="L79">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select a from EquipmentAsset a where a.addon.id = :addonId
+                  and a.state = :available
+                  and not exists (select r.id from EquipmentRental r join r.addonOrder o join o.booking b
+                    where r.asset = a and o.cancelledAt is null and r.returnedAt is null
+                      and ((r.handedOutAt is not null and b.endTime &lt;= :now) or (
+                &quot;&quot;&quot; + ACTIVE_BOOKING + &quot; and b.startTime &lt; :end and b.endTime &gt; :start))) order by a.id&quot;,
+<span class="nc" id="L86">                EquipmentAsset.class).setParameter(&quot;addonId&quot;, addonId).setParameter(&quot;now&quot;, now)</span>
+<span class="nc" id="L87">                .setParameter(&quot;available&quot;, EquipmentAssetState.AVAILABLE)</span>
+<span class="nc" id="L88">                .setParameter(&quot;start&quot;, booking.getStartTime()).setParameter(&quot;end&quot;, booking.getEndTime())</span>
+<span class="nc" id="L89">                .setMaxResults(quantity).getResultList();</span>
+    }
+
+    public boolean assetsInUse(Collection&lt;Long&gt; assetIds) {
+<span class="nc bnc" id="L93" title="All 2 branches missed.">        return !assetIds.isEmpty() &amp;&amp; entities.createQuery(&quot;&quot;&quot;</span>
+                select count(r) &gt; 0 from EquipmentRental r where r.asset.id in :assetIds
+                  and r.handedOutAt is not null and r.returnedAt is null
+<span class="nc bnc" id="L96" title="All 2 branches missed.">                &quot;&quot;&quot;, Boolean.class).setParameter(&quot;assetIds&quot;, assetIds).getSingleResult();</span>
+    }
+
+    public List&lt;AddonOrder&gt; orders(Long bookingId) {
+<span class="nc" id="L100">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select o from AddonOrder o join fetch o.addon where o.booking.id = :id order by o.id
+<span class="nc" id="L102">                &quot;&quot;&quot;, AddonOrder.class).setParameter(&quot;id&quot;, bookingId).getResultList();</span>
+    }
+
+    public Optional&lt;AddonOrder&gt; orderByKey(Long bookingId, String key) {
+<span class="nc" id="L106">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select o from AddonOrder o where o.booking.id = :id and o.requestKey = :key
+<span class="nc" id="L108">                &quot;&quot;&quot;, AddonOrder.class).setParameter(&quot;id&quot;, bookingId).setParameter(&quot;key&quot;, key)</span>
+<span class="nc" id="L109">                .getResultList().stream().findFirst();</span>
+    }
+
+    public List&lt;EquipmentRental&gt; rentals(Long bookingId) {
+<span class="nc" id="L113">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select r from EquipmentRental r join fetch r.asset join fetch r.addonOrder o
+                where o.booking.id = :id order by r.id
+<span class="nc" id="L116">                &quot;&quot;&quot;, EquipmentRental.class).setParameter(&quot;id&quot;, bookingId).getResultList();</span>
+    }
+
+    public List&lt;EquipmentRental&gt; rentalsForOrder(Long orderId) {
+<span class="nc" id="L120">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select r from EquipmentRental r join fetch r.asset where r.addonOrder.id = :id order by r.id
+<span class="nc" id="L122">                &quot;&quot;&quot;, EquipmentRental.class).setParameter(&quot;id&quot;, orderId).getResultList();</span>
+    }
+
+    public Long bookingIdForRental(Long rentalId) {
+<span class="nc" id="L126">        return entities.createQuery(&quot;select r.addonOrder.booking.id from EquipmentRental r where r.id = :id&quot;, Long.class)</span>
+<span class="nc" id="L127">                .setParameter(&quot;id&quot;, rentalId).getResultList().stream().findFirst()</span>
+<span class="nc" id="L128">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Equipment rental&quot;, rentalId));</span>
+    }
+
+    public List&lt;Long&gt; legacyPhotoIds(long afterId) {
+<span class="nc" id="L132">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p.id from RentalPhoto p where p.id &gt; :afterId and p.image is not null order by p.id
+<span class="nc" id="L134">                &quot;&quot;&quot;, Long.class).setParameter(&quot;afterId&quot;, afterId).setMaxResults(100).getResultList();</span>
+    }
+
+    public Long bookingIdForPhoto(Long photoId) {
+<span class="nc" id="L138">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p.rental.addonOrder.booking.id from RentalPhoto p where p.id = :id
+<span class="nc" id="L140">                &quot;&quot;&quot;, Long.class).setParameter(&quot;id&quot;, photoId).getResultList().stream().findFirst()</span>
+<span class="nc" id="L141">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Rental photo&quot;, photoId));</span>
+    }
+
+    public Optional&lt;RentalPhoto&gt; photoById(Long rentalId, Long photoId) {
+<span class="nc" id="L145">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p from RentalPhoto p where p.rental.id = :rentalId and p.id = :photoId
+<span class="nc" id="L147">                &quot;&quot;&quot;, RentalPhoto.class).setParameter(&quot;rentalId&quot;, rentalId).setParameter(&quot;photoId&quot;, photoId)</span>
+<span class="nc" id="L148">                .getResultList().stream().findFirst();</span>
+    }
+
+    public Optional&lt;RentalPhoto&gt; photo(Long rentalId, RentalPhotoPhase phase, RentalPhotoAngle angle) {
+<span class="nc" id="L152">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p from RentalPhoto p where p.rental.id = :id and p.phase = :phase and p.angle = :angle
+<span class="nc" id="L154">                &quot;&quot;&quot;, RentalPhoto.class).setParameter(&quot;id&quot;, rentalId).setParameter(&quot;phase&quot;, phase)</span>
+<span class="nc" id="L155">                .setParameter(&quot;angle&quot;, angle).getResultList().stream().findFirst();</span>
+    }
+
+    public List&lt;AddonModels.PhotoView&gt; photos(Long rentalId) {
+<span class="nc" id="L159">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p.id as id, p.phase as phase, p.angle as angle, p.uploadedAt as uploadedAt
+                from RentalPhoto p where p.rental.id = :id order by p.id
+<span class="nc" id="L162">                &quot;&quot;&quot;, Tuple.class).setParameter(&quot;id&quot;, rentalId).getResultList().stream()</span>
+<span class="nc" id="L163">                .map(row -&gt; new AddonModels.PhotoView(row.get(&quot;id&quot;, Long.class),</span>
+<span class="nc" id="L164">                        row.get(&quot;phase&quot;, RentalPhotoPhase.class), row.get(&quot;angle&quot;, RentalPhotoAngle.class),</span>
+<span class="nc" id="L165">                        row.get(&quot;uploadedAt&quot;, LocalDateTime.class))).toList();</span>
+    }
+
+    public Map&lt;Long, Long&gt; photoCounts(Collection&lt;Long&gt; rentalIds, RentalPhotoPhase phase) {
+<span class="nc bnc" id="L169" title="All 2 branches missed.">        if (rentalIds.isEmpty()) {</span>
+<span class="nc" id="L170">            return Map.of();</span>
+        }
+<span class="nc" id="L172">        return entities.createQuery(&quot;&quot;&quot;</span>
+                select p.rental.id as rentalId, count(p) as count from RentalPhoto p
+                where p.rental.id in :rentalIds and p.phase = :phase group by p.rental.id
+<span class="nc" id="L175">                &quot;&quot;&quot;, Tuple.class).setParameter(&quot;rentalIds&quot;, rentalIds).setParameter(&quot;phase&quot;, phase).getResultList()</span>
+<span class="nc" id="L176">                .stream().collect(Collectors.toMap(row -&gt; row.get(&quot;rentalId&quot;, Long.class), row -&gt; row.get(&quot;count&quot;, Long.class)));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

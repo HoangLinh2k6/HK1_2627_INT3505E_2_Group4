@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DamageAssessmentService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report"></a> &gt; <a href="index.source.html" class="el_package">group4.backend.soa.ai.service</a> &gt; <span class="el_source">DamageAssessmentService.java</span></div><h1>DamageAssessmentService.java</h1><pre class="source lang-java linenums">package group4.backend.soa.ai.service;
+
+import group4.backend.soa.ai.client.AiProviderClient;
+import group4.backend.soa.ai.config.AiProperties;
+import group4.backend.soa.ai.dto.DamageAssessmentAiResult;
+import group4.backend.soa.ai.dto.DamageAssessmentResponse;
+import group4.backend.soa.auth.AccessRules;
+import group4.backend.soa.entity.EquipmentRental;
+import group4.backend.soa.entity.RentalDamageAssessment;
+import group4.backend.soa.entity.RentalPhoto;
+import group4.backend.soa.enums.RentalPhotoAngle;
+import group4.backend.soa.enums.RentalPhotoPhase;
+import group4.backend.soa.error.AiServiceException;
+import group4.backend.soa.error.ApiException;
+import group4.backend.soa.repository.EquipmentRentalRepository;
+import group4.backend.soa.repository.RentalDamageAssessmentRepository;
+import group4.backend.soa.repository.RentalPhotoRepository;
+import group4.backend.soa.service.RentalPhotoDownloader;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+@Service
+@RequiredArgsConstructor
+public class DamageAssessmentService {
+<span class="fc" id="L40">    private static final Logger log = LoggerFactory.getLogger(DamageAssessmentService.class);</span>
+<span class="fc" id="L41">    private static final TypeReference&lt;List&lt;DamageAssessmentAiResult.FindingItem&gt;&gt; FINDINGS_LIST_TYPE = new TypeReference&lt;&gt;() {};</span>
+
+    private final EquipmentRentalRepository equipmentRentalRepository;
+    private final RentalPhotoRepository rentalPhotoRepository;
+    private final RentalDamageAssessmentRepository assessmentRepository;
+    private final RentalPhotoDownloader photoDownloader;
+    private final AiProviderClient aiProviderClient;
+    private final AiProperties aiProperties;
+    private final AccessRules accessRules;
+    private final ObjectMapper objectMapper;
+
+    @Transactional(readOnly = true)
+    public DamageAssessmentResponse getAssessment(Long rentalId) {
+<span class="fc" id="L54">        requireAuthorizedRental(rentalId);</span>
+<span class="fc" id="L55">        RentalDamageAssessment assessment = assessmentRepository.findByRentalId(rentalId)</span>
+<span class="fc" id="L56">                .orElseThrow(() -&gt; ApiException.notFound(</span>
+                        &quot;DAMAGE_ASSESSMENT_NOT_FOUND&quot;,
+                        &quot;No damage assessment found for equipment rental #&quot; + rentalId + &quot;.&quot;
+                ));
+<span class="fc" id="L60">        return toResponse(assessment, true);</span>
+    }
+
+    @Transactional
+    public DamageAssessmentResponse assessDamage(Long rentalId, boolean force) {
+<span class="fc" id="L65">        EquipmentRental rental = requireAuthorizedRental(rentalId);</span>
+
+<span class="fc" id="L67">        Optional&lt;RentalDamageAssessment&gt; existingOpt = assessmentRepository.findByRentalId(rentalId);</span>
+<span class="fc bfc" id="L68" title="All 4 branches covered.">        if (!force &amp;&amp; existingOpt.isPresent()) {</span>
+<span class="fc" id="L69">            return toResponse(existingOpt.get(), true);</span>
+        }
+
+<span class="fc" id="L72">        List&lt;RentalPhoto&gt; photos = rentalPhotoRepository.findByRentalId(rentalId);</span>
+<span class="fc" id="L73">        Map&lt;RentalPhotoPhase, Map&lt;RentalPhotoAngle, RentalPhoto&gt;&gt; bySlot = new EnumMap&lt;&gt;(RentalPhotoPhase.class);</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (RentalPhoto photo : photos) {</span>
+<span class="pc bpc" id="L75" title="2 of 4 branches missed.">            if (photo.getPhase() != null &amp;&amp; photo.getAngle() != null) {</span>
+<span class="fc" id="L76">                bySlot.computeIfAbsent(photo.getPhase(), ignored -&gt; new EnumMap&lt;&gt;(RentalPhotoAngle.class))</span>
+<span class="fc" id="L77">                        .put(photo.getAngle(), photo);</span>
+            }
+<span class="fc" id="L79">        }</span>
+
+<span class="fc" id="L81">        List&lt;String&gt; missingSlots = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L82">        RentalPhoto checkInOverview = findSlot(bySlot, RentalPhotoPhase.CHECK_IN, RentalPhotoAngle.OVERVIEW, missingSlots);</span>
+<span class="fc" id="L83">        RentalPhoto checkInDetail = findSlot(bySlot, RentalPhotoPhase.CHECK_IN, RentalPhotoAngle.DETAIL, missingSlots);</span>
+<span class="fc" id="L84">        RentalPhoto checkOutOverview = findSlot(bySlot, RentalPhotoPhase.CHECK_OUT, RentalPhotoAngle.OVERVIEW, missingSlots);</span>
+<span class="fc" id="L85">        RentalPhoto checkOutDetail = findSlot(bySlot, RentalPhotoPhase.CHECK_OUT, RentalPhotoAngle.DETAIL, missingSlots);</span>
+
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        if (!missingSlots.isEmpty()) {</span>
+<span class="fc" id="L88">            throw AiServiceException.unprocessableEntity(</span>
+                    &quot;INCOMPLETE_RENTAL_PHOTOS&quot;,
+                    &quot;Cannot assess damage for equipment rental #&quot; + rentalId
+<span class="fc" id="L91">                            + &quot; because required photo slot(s) are missing: &quot; + String.join(&quot;, &quot;, missingSlots) + &quot;.&quot;</span>
+            );
+        }
+
+<span class="fc" id="L95">        RentalPhotoDownloader.DownloadedPhoto inOverview = photoDownloader.download(checkInOverview);</span>
+<span class="fc" id="L96">        RentalPhotoDownloader.DownloadedPhoto outOverview = photoDownloader.download(checkOutOverview);</span>
+<span class="fc" id="L97">        RentalPhotoDownloader.DownloadedPhoto inDetail = photoDownloader.download(checkInDetail);</span>
+<span class="fc" id="L98">        RentalPhotoDownloader.DownloadedPhoto outDetail = photoDownloader.download(checkOutDetail);</span>
+
+<span class="fc" id="L100">        String equipmentName = resolveEquipmentName(rental, rentalId);</span>
+<span class="fc" id="L101">        DamageAssessmentAiResult aiResult = aiProviderClient.assessDamage(</span>
+                equipmentName,
+<span class="fc" id="L103">                inOverview.bytes(), inOverview.contentType(),</span>
+<span class="fc" id="L104">                outOverview.bytes(), outOverview.contentType(),</span>
+<span class="fc" id="L105">                inDetail.bytes(), inDetail.contentType(),</span>
+<span class="fc" id="L106">                outDetail.bytes(), outDetail.contentType()</span>
+        );
+
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">        String conditionStatus = normalizeConditionStatus(aiResult != null ? aiResult.conditionStatus() : null);</span>
+<span class="pc bpc" id="L110" title="1 of 2 branches missed.">        int damageScore = clampScore(aiResult != null ? aiResult.damageScore() : 0);</span>
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">        BigDecimal confidence = clampConfidence(aiResult != null ? aiResult.confidence() : null);</span>
+<span class="pc bpc" id="L112" title="2 of 4 branches missed.">        List&lt;DamageAssessmentAiResult.FindingItem&gt; findings = (aiResult != null &amp;&amp; aiResult.findings() != null)</span>
+<span class="fc" id="L113">                ? List.copyOf(aiResult.findings())</span>
+<span class="pc" id="L114">                : List.of();</span>
+<span class="pc bpc" id="L115" title="3 of 6 branches missed.">        String recommendation = (aiResult != null &amp;&amp; aiResult.recommendation() != null &amp;&amp; !aiResult.recommendation().isBlank())</span>
+<span class="fc" id="L116">                ? aiResult.recommendation().trim()</span>
+<span class="pc" id="L117">                : &quot;Vui lòng kiểm tra trực quan thêm nếu cần.&quot;;</span>
+<span class="pc bpc" id="L118" title="4 of 6 branches missed.">        String modelName = (aiResult != null &amp;&amp; aiResult.modelName() != null &amp;&amp; !aiResult.modelName().isBlank())</span>
+<span class="nc" id="L119">                ? aiResult.modelName().trim()</span>
+<span class="fc" id="L120">                : resolveModelName();</span>
+
+<span class="fc" id="L122">        RentalDamageAssessment entity = existingOpt.orElseGet(RentalDamageAssessment::new);</span>
+<span class="fc" id="L123">        entity.setRentalId(rentalId);</span>
+<span class="fc" id="L124">        entity.setConditionStatus(conditionStatus);</span>
+<span class="fc" id="L125">        entity.setDamageScore(damageScore);</span>
+<span class="fc" id="L126">        entity.setConfidence(confidence);</span>
+<span class="fc" id="L127">        entity.setFindingsJson(writeFindings(findings));</span>
+<span class="fc" id="L128">        entity.setRecommendation(recommendation);</span>
+<span class="fc" id="L129">        entity.setModelName(modelName);</span>
+<span class="fc" id="L130">        entity.setCreatedAt(LocalDateTime.now());</span>
+
+<span class="fc" id="L132">        RentalDamageAssessment saved = assessmentRepository.save(entity);</span>
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        RentalDamageAssessment effective = saved != null ? saved : entity;</span>
+<span class="fc" id="L134">        return new DamageAssessmentResponse(</span>
+<span class="fc" id="L135">                effective.getId(),</span>
+<span class="fc" id="L136">                effective.getRentalId(),</span>
+<span class="fc" id="L137">                effective.getConditionStatus(),</span>
+<span class="fc" id="L138">                effective.getDamageScore(),</span>
+<span class="fc" id="L139">                effective.getConfidence(),</span>
+                findings,
+<span class="fc" id="L141">                effective.getRecommendation(),</span>
+<span class="fc" id="L142">                effective.getModelName(),</span>
+                false,
+<span class="fc" id="L144">                effective.getCreatedAt()</span>
+        );
+    }
+
+    private EquipmentRental requireAuthorizedRental(Long rentalId) {
+<span class="fc" id="L149">        EquipmentRental rental = equipmentRentalRepository.findWithDetailsById(rentalId)</span>
+<span class="pc" id="L150">                .orElseThrow(() -&gt; AccessRules.notFound(&quot;Equipment rental&quot;, rentalId));</span>
+<span class="pc bpc" id="L151" title="1 of 2 branches missed.">        var venue = rental.getAsset() != null ? rental.getAsset().getVenue() : null;</span>
+<span class="fc" id="L152">        accessRules.requireOwnerOrAdmin(venue, &quot;Equipment rental&quot;, rentalId);</span>
+<span class="fc" id="L153">        return rental;</span>
+    }
+
+    private static RentalPhoto findSlot(
+            Map&lt;RentalPhotoPhase, Map&lt;RentalPhotoAngle, RentalPhoto&gt;&gt; bySlot,
+            RentalPhotoPhase phase,
+            RentalPhotoAngle angle,
+            List&lt;String&gt; missingSlots
+    ) {
+<span class="fc" id="L162">        Map&lt;RentalPhotoAngle, RentalPhoto&gt; angles = bySlot.get(phase);</span>
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">        RentalPhoto photo = angles != null ? angles.get(angle) : null;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (photo == null) {</span>
+<span class="fc" id="L165">            missingSlots.add(phase.name() + &quot;_&quot; + angle.name());</span>
+        }
+<span class="fc" id="L167">        return photo;</span>
+    }
+
+    private DamageAssessmentResponse toResponse(RentalDamageAssessment entity, boolean cached) {
+<span class="fc" id="L171">        return new DamageAssessmentResponse(</span>
+<span class="fc" id="L172">                entity.getId(),</span>
+<span class="fc" id="L173">                entity.getRentalId(),</span>
+<span class="fc" id="L174">                entity.getConditionStatus(),</span>
+<span class="fc" id="L175">                entity.getDamageScore(),</span>
+<span class="fc" id="L176">                entity.getConfidence(),</span>
+<span class="fc" id="L177">                readFindings(entity.getFindingsJson()),</span>
+<span class="fc" id="L178">                entity.getRecommendation(),</span>
+<span class="fc" id="L179">                entity.getModelName(),</span>
+                cached,
+<span class="fc" id="L181">                entity.getCreatedAt()</span>
+        );
+    }
+
+    private List&lt;DamageAssessmentAiResult.FindingItem&gt; readFindings(String json) {
+<span class="pc bpc" id="L186" title="2 of 4 branches missed.">        if (json == null || json.isBlank()) {</span>
+<span class="nc" id="L187">            return List.of();</span>
+        }
+        try {
+<span class="fc" id="L190">            List&lt;DamageAssessmentAiResult.FindingItem&gt; parsed = objectMapper.readValue(json, FINDINGS_LIST_TYPE);</span>
+<span class="pc bpc" id="L191" title="1 of 2 branches missed.">            return parsed != null ? List.copyOf(parsed) : List.of();</span>
+<span class="nc" id="L192">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L193">            log.warn(&quot;Failed to parse stored damage assessment findings JSON: {}&quot;, ex.getMessage());</span>
+<span class="nc" id="L194">            return List.of();</span>
+        }
+    }
+
+    private String writeFindings(List&lt;DamageAssessmentAiResult.FindingItem&gt; findings) {
+        try {
+<span class="fc" id="L200">            return objectMapper.writeValueAsString(findings);</span>
+<span class="nc" id="L201">        } catch (JacksonException ex) {</span>
+<span class="nc" id="L202">            throw AiServiceException.unprocessableEntity(&quot;AI_SERIALIZATION_ERROR&quot;, &quot;Failed to serialize damage assessment findings.&quot;);</span>
+        }
+    }
+
+    private String resolveModelName() {
+<span class="fc" id="L207">        String provider = aiProperties.getProvider();</span>
+<span class="pc bpc" id="L208" title="1 of 2 branches missed.">        if (&quot;live&quot;.equalsIgnoreCase(provider)) {</span>
+<span class="nc" id="L209">            return resolveGeminiModelName();</span>
+        }
+<span class="pc bpc" id="L211" title="1 of 2 branches missed.">        if (&quot;hybrid&quot;.equalsIgnoreCase(provider)) {</span>
+<span class="nc bnc" id="L212" title="All 2 branches missed.">            if (&quot;live&quot;.equalsIgnoreCase(aiProperties.getCv().getFallbackProvider())) {</span>
+<span class="nc" id="L213">                return resolveGeminiModelName();</span>
+            }
+<span class="nc" id="L215">            return &quot;stub&quot;;</span>
+        }
+<span class="fc" id="L217">        return &quot;stub&quot;;</span>
+    }
+
+    private String resolveGeminiModelName() {
+<span class="nc" id="L221">        String model = aiProperties.getGemini().getModel();</span>
+<span class="nc bnc" id="L222" title="All 4 branches missed.">        return (model == null || model.isBlank()) ? &quot;gemini-3.5-flash-lite&quot; : model.trim();</span>
+    }
+
+    private static String resolveEquipmentName(EquipmentRental rental, Long rentalId) {
+<span class="pc bpc" id="L226" title="2 of 4 branches missed.">        if (rental.getAddonOrder() != null &amp;&amp; rental.getAddonOrder().getItemName() != null</span>
+<span class="pc bpc" id="L227" title="1 of 2 branches missed.">                &amp;&amp; !rental.getAddonOrder().getItemName().isBlank()) {</span>
+<span class="fc" id="L228">            return rental.getAddonOrder().getItemName().trim();</span>
+        }
+<span class="nc bnc" id="L230" title="All 6 branches missed.">        if (rental.getAsset() != null &amp;&amp; rental.getAsset().getCode() != null &amp;&amp; !rental.getAsset().getCode().isBlank()) {</span>
+<span class="nc" id="L231">            return rental.getAsset().getCode().trim();</span>
+        }
+<span class="nc" id="L233">        return &quot;Equipment #&quot; + rentalId;</span>
+    }
+
+    private static String normalizeConditionStatus(String raw) {
+<span class="pc bpc" id="L237" title="2 of 4 branches missed.">        if (raw == null || raw.isBlank()) {</span>
+<span class="nc" id="L238">            return &quot;INTACT&quot;;</span>
+        }
+<span class="fc" id="L240">        String upper = raw.trim().toUpperCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L241" title="1 of 2 branches missed.">        return switch (upper) {</span>
+<span class="fc" id="L242">            case &quot;INTACT&quot;, &quot;MINOR_WEAR&quot;, &quot;DAMAGED&quot;, &quot;SEVERE_DAMAGE&quot; -&gt; upper;</span>
+<span class="nc" id="L243">            default -&gt; &quot;MINOR_WEAR&quot;;</span>
+        };
+    }
+
+    private static int clampScore(int score) {
+<span class="fc" id="L248">        return Math.max(0, Math.min(100, score));</span>
+    }
+
+    private static BigDecimal clampConfidence(BigDecimal value) {
+<span class="pc bpc" id="L252" title="1 of 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L253">            return new BigDecimal(&quot;0.50&quot;);</span>
+        }
+<span class="fc" id="L255">        BigDecimal clamped = value.max(BigDecimal.ZERO).min(BigDecimal.ONE);</span>
+<span class="fc" id="L256">        return clamped.setScale(2, RoundingMode.HALF_UP);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
