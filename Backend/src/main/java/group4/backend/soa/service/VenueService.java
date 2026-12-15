@@ -58,14 +58,30 @@ public class VenueService {
     public Venue updateVenue(Long id, Venue venue) {
         Venue existingVenue = venueRepository.findById(id)
                 .orElseThrow(() -> AccessRules.notFound("Venue", id));
-        existingVenue.setName(venue.getName());
-        existingVenue.setAddress(venue.getAddress());
-        existingVenue.setDistrict(venue.getDistrict());
-        existingVenue.setCity(venue.getCity());
-        existingVenue.setDescription(venue.getDescription());
-        existingVenue.setOpenTime(venue.getOpenTime());
-        existingVenue.setCloseTime(venue.getCloseTime());
-        existingVenue.setStatus(venue.getStatus());
+        if (venue.getName() != null) {
+            existingVenue.setName(venue.getName().strip());
+        }
+        if (venue.getAddress() != null) {
+            existingVenue.setAddress(venue.getAddress().strip());
+        }
+        if (venue.getDistrict() != null) {
+            existingVenue.setDistrict(venue.getDistrict().strip());
+        }
+        if (venue.getCity() != null) {
+            existingVenue.setCity(venue.getCity().strip());
+        }
+        if (venue.getDescription() != null) {
+            existingVenue.setDescription(venue.getDescription().strip());
+        }
+        if (venue.getOpenTime() != null) {
+            existingVenue.setOpenTime(venue.getOpenTime());
+        }
+        if (venue.getCloseTime() != null) {
+            existingVenue.setCloseTime(venue.getCloseTime());
+        }
+        if (venue.getStatus() != null) {
+            existingVenue.setStatus(venue.getStatus());
+        }
         if (venue.getAmenities() != null) {
             existingVenue.setAmenities(venue.getAmenities());
         }

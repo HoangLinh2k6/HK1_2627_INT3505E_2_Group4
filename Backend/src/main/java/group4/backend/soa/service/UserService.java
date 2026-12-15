@@ -19,9 +19,12 @@ public class UserService {
     public User updateUser(Long id, User user) {
         User existingUser = userRepository.findById(id)
                 .orElseThrow(() -> AccessRules.notFound("User", id));
-        existingUser.setFullName(user.getFullName());
-        existingUser.setPhone(user.getPhone());
-
+        if (user.getFullName() != null) {
+            existingUser.setFullName(user.getFullName());
+        }
+        if (user.getPhone() != null) {
+            existingUser.setPhone(user.getPhone());
+        }
         return userRepository.save(existingUser);
     }
 }

@@ -38,8 +38,12 @@ public class ReviewService {
     public void updateReview(Long reviewId, Review review) {
         Review existingReview = reviewRepository.findById(reviewId)
                 .orElseThrow(() -> AccessRules.notFound("Review", reviewId));
-        existingReview.setRating(review.getRating());
-        existingReview.setComment(review.getComment());
+        if (review.getRating() != null) {
+            existingReview.setRating(review.getRating());
+        }
+        if (review.getComment() != null) {
+            existingReview.setComment(review.getComment().strip());
+        }
         reviewRepository.save(existingReview);
     }
 

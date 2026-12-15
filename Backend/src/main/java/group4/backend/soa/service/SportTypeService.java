@@ -35,13 +35,17 @@ public class SportTypeService {
     }
 
     public SportType updateSportType(Long id, SportType sportType) {
+        String newName = sportType.getName().strip();
+        if (newName == null || newName.trim().isEmpty()) {
+            throw ApiException.badRequest("INVALID_SPORT_TYPE_NAME", "Sport type name cannot be null or empty.");
+        }
         SportType existingSportType = sportTypeRepository.findById(id)
                 .orElseThrow(() -> AccessRules.notFound("Sport type", id));
-        if (!existingSportType.getName().equals(sportType.getName()) && sportTypeRepository.existsByName(sportType.getName())) {
+        if (!existingSportType.getName().equals(newName) && sportTypeRepository.existsByName(newName)) {
             throw ApiException.conflict("SPORT_TYPE_ALREADY_EXISTS",
-                    "Sport type '" + sportType.getName() + "' already exists.");
+                    "Sport type '" + newName + "' already exists.");
         }
-        existingSportType.setName(sportType.getName());
+        existingSportType.setName(newName);
         return sportTypeRepository.save(existingSportType);
     }
 
